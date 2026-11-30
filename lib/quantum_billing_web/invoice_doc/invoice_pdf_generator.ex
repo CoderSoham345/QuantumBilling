@@ -7,6 +7,8 @@ defmodule QuantumBillingWeb.InvoicePdfGenerator do
   """
   use QuantumBillingWeb, :html
 
+  require Logger
+
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Templates
   alias QuantumBilling.Uploads
@@ -44,13 +46,15 @@ defmodule QuantumBillingWeb.InvoicePdfGenerator do
   Reads a stored logo from the configured uploads directory as a data URI.
   Missing, unreadable or oversized uploads are omitted.
   """
-  def inline_logo("/uploads/" <> name) do
+  def inline_logo("/uploads/" <> name = path) do
     with {:ok, file, content_type} <- Uploads.locate(name),
          {:ok, %File.Stat{size: size}} when size <= 2_000_000 <- File.stat(file),
          {:ok, contents} <- File.read(file) do
       "data:#{content_type};base64,#{Base.encode64(contents)}"
     else
-      _ -> nil
+      _missing_unreadable_or_too_large ->
+        Logger.warning("[InvoicePdfGenerator] could not inline logo #{path}")
+        nil
     end
   end
 
