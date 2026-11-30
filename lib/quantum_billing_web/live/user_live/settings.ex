@@ -210,6 +210,17 @@ defmodule QuantumBillingWeb.UserLive.Settings do
            |> assign(:totp_error, nil)
            |> put_flash(:info, "Two-factor authentication is on.")}
 
+        # Another tab replaced, cancelled or finished this setup, so no code
+        # from the QR on screen can work: reload to show the current state.
+        {:error, :not_enrolling} ->
+          {:noreply,
+           socket
+           |> put_flash(
+             :error,
+             "Two-factor setup changed in another window. Check the current setup below."
+           )
+           |> push_navigate(to: ~p"/users/settings?tab=two_factor")}
+
         {:error, _reason} ->
           {:noreply,
            assign(

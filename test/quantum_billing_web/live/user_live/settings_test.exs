@@ -5,6 +5,16 @@ defmodule QuantumBillingWeb.UserLive.SettingsTest do
   alias QuantumBilling.Accounts.TwoFactor
   import Phoenix.LiveViewTest
   import QuantumBilling.AccountsFixtures
+  import Swoosh.TestAssertions
+
+  # Account fixtures send their own confirmation mail.
+  defp flush_emails do
+    receive do
+      {:email, _email} -> flush_emails()
+    after
+      0 -> :ok
+    end
+  end
 
   describe "Settings page" do
     test "renders settings page", %{conn: conn} do
@@ -246,6 +256,45 @@ defmodule QuantumBillingWeb.UserLive.SettingsTest do
 
       assert_redirect(lv, path)
       assert Accounts.get_user(user.id) == confirmed
+    end
+
+    # #131: the event can be sent without the button on screen.
+    test "Cancel sent to an account with 2FA on, from a stale session, leaves it on",
+         %{user: user} do
+      {:ok, pending} = TwoFactor.start_enrolment(user)
+      code = NimbleTOTP.verification_code(pending.totp_secret)
+      {:ok, enabled, _codes} = TwoFactor.confirm_enrolment(pending, code)
+
+      conn =
+        log_in_user(build_conn(), user,
+          token_authenticated_at: DateTime.add(DateTime.utc_now(:second), -11, :minute)
+        )
+
+      {:ok, lv, _html} = live(conn, ~p"/users/settings?tab=two_factor")
+      flush_emails()
+
+      render_hook(lv, "cancel_totp_enrolment", %{})
+
+      assert Accounts.get_user(user.id) == enabled
+      refute_email_sent()
+    end
+
+    test "a code for a setup replaced in another window reloads the page", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings?tab=two_factor")
+      lv |> element("button[phx-click=start_totp_enrolment]") |> render_click()
+      old_code = NimbleTOTP.verification_code(Accounts.get_user(user.id).totp_secret)
+
+      {:ok, replacement} = TwoFactor.start_enrolment(Accounts.get_user(user.id))
+
+      lv
+      |> form("#totp_form", %{"totp" => %{"code" => old_code}})
+      |> render_submit()
+
+      assert_redirect(lv, ~p"/users/settings?tab=two_factor")
+      assert Accounts.get_user(user.id) == replacement
     end
 
     test "a wrong code leaves it switched off", %{conn: conn, user: user} do
