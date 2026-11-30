@@ -40,4 +40,34 @@ defmodule QuantumBilling.GSTParityTest do
 
     assert GST.invoice_line_heads(invoice, true) == [{5_000, 5_001, 0}]
   end
+
+  # Three lines of 555.61 at 18%. Each half is 50.00 now; before, the invoice
+  # halved its total tax of 300.03 into 150.01 and 150.02.
+  defp three_lines(cgst, sgst) do
+    item = %QuantumBilling.Invoices.InvoiceItem{quantity: 1, rate: 55_561, tax_rate: 18}
+
+    %QuantumBilling.Invoices.Invoice{
+      items: [item, item, item],
+      cgst_amount: cgst,
+      sgst_amount: sgst
+    }
+  end
+
+  test "an older invoice's rounding paise go on its last line" do
+    assert GST.invoice_line_heads(three_lines(15_001, 15_002), true) ==
+             [{5_000, 5_000, 0}, {5_000, 5_000, 0}, {5_001, 5_002, 0}]
+  end
+
+  test "a paisa a line is rounding; one more is not" do
+    assert [_, _, {5_003, 5_000, 0}] = GST.invoice_line_heads(three_lines(15_003, 15_000), true)
+    assert [_, _, {5_000, 5_000, 0}] = GST.invoice_line_heads(three_lines(15_004, 15_000), true)
+  end
+
+  # Settling this on the last line would make its CGST -100.00.
+  test "a bigger gap is left where it shows, not moved onto the last line" do
+    heads = GST.invoice_line_heads(three_lines(0, 15_000), true)
+
+    assert heads == [{5_000, 5_000, 0}, {5_000, 5_000, 0}, {5_000, 5_000, 0}]
+    assert GST.sum_heads(heads) != GST.stored_heads(three_lines(0, 15_000))
+  end
 end

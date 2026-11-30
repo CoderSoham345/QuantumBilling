@@ -197,13 +197,18 @@ The selected design's layout XML is also copied to the invoice. A Draft can refr
 Money is held as integer minor units of the invoice currency (paise for INR, fils for AED and KWD, pence for GBP), while the forms accept whole units with up to the currency's decimals: two, or three for KWD, BHD and OMR. A GST invoice is calculated in these steps:
 
 1. Calculate each line as quantity × rate and round half-up to the nearest paisa.
-2. Calculate each line's GST at its own percentage, again rounding half-up to a paisa.
-3. Add line amounts to get taxable value and add line GST to get total GST.
-4. Compare company state with place of supply. Matching states split tax into CGST and SGST; otherwise the full tax is IGST. If the tax total contains an odd paisa, SGST receives the remaining paisa after integer division for CGST.
-5. Keep cess at zero in the current implementation.
-6. Round the payable total to the nearest whole rupee, half-up, and store the difference in `round_off`.
+2. Compare company state with place of supply. When they match, work out each line's CGST and SGST separately at half its GST percentage, each rounded half-up to a paisa, so the two are always equal. Otherwise the line's tax is IGST at its full percentage, rounded half-up to a paisa.
+3. Add line amounts to get taxable value, and add each tax head across the lines.
+4. Keep cess at zero in the current implementation.
+5. Round the payable total to the nearest whole rupee, half-up, and store the difference in `round_off`.
 
-For example, 2.5 units at ₹99.99 produce ₹249.98 before tax. At 18%, GST is ₹45.00. For a matching company state and place of supply, this becomes ₹22.50 CGST and ₹22.50 SGST. The pre-rounding amount is ₹294.98; `round_off` is ₹0.02 and the payable grand total is ₹295.00.
+For example, 2.5 units at ₹99.99 produce ₹249.98 before tax. For a matching company state and place of supply, 9% of that is ₹22.4982, so CGST and SGST are ₹22.50 each. The pre-rounding amount is ₹294.98; `round_off` is ₹0.02 and the payable grand total is ₹295.00.
+
+Because each half is rounded on its own, a line's tax within the state can differ by a paisa from the same line's IGST: ₹555.61 at 18% is ₹50.00 CGST + ₹50.00 SGST, but ₹100.01 IGST.
+
+An issued invoice keeps the totals it was saved with. Saving it again works them out afresh only when a line changes, or something the tax depends on: the tax regime, place of supply, company state, reverse charge, prices including tax, rounding to whole units, or currency. A Draft is worked out afresh on every save.
+
+Invoices saved before each half was rounded on its own halved the total tax instead, so a head can differ from its lines by up to a paisa a line. The e-invoice and GSTR-1 put that difference on the last line, so the lines add up to what the invoice records. A bigger difference is not rounding: GSTR-1 reports each line as it works out, and the e-invoice export and IRN request refuse the invoice and say so.
 
 ### Reverse charge under GST
 
@@ -318,7 +323,7 @@ Requesting an e-invoice queues an Oban job and immediately shows Pending E-Invoi
 
 The IRP client defaults to sandbox mode (`IRP_SANDBOX=true`) and also simulates a response when required environment credentials are absent. Simulated IRNs and signed payload strings are local test artifacts. Each invoice records which mode produced its IRN (`irn_mode`): a demo IRN is shown in an amber "Demo IRN – not registered with the IRP" panel instead of the verified one, its QR is captioned as not verifiable, and the GSTR-1 export leaves it out. The live client uses environment credentials; saving IRP-related settings alone does not fully configure that live path.
 
-The XML download is a separate operation. It exports invoice data using e-invoice vocabulary after validation; it does not issue an IRN, sign a QR code, or change the invoice status. Its validation can reject an invoice accepted by the ordinary editor, including unsupported document types or missing required seller, buyer, or item details.
+The XML download is a separate operation. It exports invoice data using e-invoice vocabulary after validation; it does not issue an IRN, sign a QR code, or change the invoice status. Its validation can reject an invoice accepted by the ordinary editor, including unsupported document types, missing required seller, buyer, or item details, or line tax that does not add up to the invoice's CGST, SGST and IGST.
 
 ## 9. Goods movement and e-way bills
 

@@ -150,7 +150,8 @@ defmodule QuantumBilling.EInvoice do
         seller(organization),
         buyer(invoice),
         place_of_supply(invoice),
-        items(invoice)
+        items(invoice),
+        line_tax(invoice)
       ]
       |> List.flatten()
       |> Enum.reject(&is_nil/1)
@@ -237,6 +238,19 @@ defmodule QuantumBilling.EInvoice do
   end
 
   defp items(_invoice), do: "This invoice has no line items."
+
+  # The lines must add up to the invoice. A rounding paisa a line is settled
+  # on the last line; a bigger gap is not rounding, so it is reported, not hidden.
+  defp line_tax(%Invoice{items: [_ | _]} = invoice) do
+    lines = Tax.GST.invoice_line_heads(invoice, Invoice.intra_state?(invoice))
+
+    if Tax.GST.sum_heads(lines) != Tax.GST.stored_heads(invoice) do
+      "The tax on this invoice's lines does not add up to the CGST, SGST and IGST " <>
+        "it records. Edit the invoice and check its lines."
+    end
+  end
+
+  defp line_tax(_invoice), do: nil
 
   defp numbered([one]), do: "line #{one}"
   defp numbered(lines), do: "lines " <> Enum.map_join(lines, ", ", &to_string/1)

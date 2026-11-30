@@ -106,6 +106,29 @@ defmodule QuantumBilling.EInvoiceTest do
 
   defp flatten(_other), do: []
 
+  # Three lines of 555.61 at 18%: each half rounds on its own to 50.00.
+  defp three_lines(attrs \\ %{}) do
+    line = %{
+      "description" => "Design retainer",
+      "hsn_sac" => "998311",
+      "quantity" => "1",
+      "unit" => "Nos",
+      "rate" => "555.61",
+      "tax_rate" => "18"
+    }
+
+    invoice(Map.put(attrs, "items", %{"0" => line, "1" => line, "2" => line}))
+  end
+
+  defp item_nodes(tree) do
+    {_name, _attrs, children} = at(tree, ["ItemList"])
+    for {"Item", _attrs, _kids} = item <- children, do: item
+  end
+
+  defp sum(items, field) do
+    items |> Enum.map(&Decimal.new(text(&1, [field]))) |> Enum.reduce(&Decimal.add/2)
+  end
+
   describe "the document" do
     test "carries the schema's own shape" do
       tree = tree(invoice())
@@ -156,6 +179,38 @@ defmodule QuantumBilling.EInvoiceTest do
       assert text(parsed, ["ItemList", "Item", "SgstAmt"]) == "50.01"
       assert text(parsed, ["ItemList", "Item", "TotItemVal"]) == "655.62"
       assert text(parsed, ["ValDtls", "SgstVal"]) == "50.01"
+    end
+
+    test "every line splits evenly and the lines add up to the invoice" do
+      parsed = tree(three_lines())
+      items = item_nodes(parsed)
+
+      assert length(items) == 3
+
+      for item <- items do
+        assert text(item, ["CgstAmt"]) == "50.00"
+        assert text(item, ["SgstAmt"]) == "50.00"
+      end
+
+      assert Decimal.equal?(sum(items, "CgstAmt"), text(parsed, ["ValDtls", "CgstVal"]))
+      assert Decimal.equal?(sum(items, "SgstAmt"), text(parsed, ["ValDtls", "SgstVal"]))
+    end
+
+    # Saved before each half was rounded on its own: 300.03 halved into
+    # 150.01 and 150.02.
+    test "an older invoice's rounding paise go on its last line" do
+      old =
+        Repo.update!(
+          Ecto.Changeset.change(three_lines(), cgst_amount: 15_001, sgst_amount: 15_002)
+        )
+
+      parsed = tree(old)
+      items = item_nodes(parsed)
+
+      assert Enum.map(items, &text(&1, ["CgstAmt"])) == ["50.00", "50.00", "50.01"]
+      assert Enum.map(items, &text(&1, ["SgstAmt"])) == ["50.00", "50.00", "50.02"]
+      assert Decimal.equal?(sum(items, "CgstAmt"), text(parsed, ["ValDtls", "CgstVal"]))
+      assert Decimal.equal?(sum(items, "SgstAmt"), text(parsed, ["ValDtls", "SgstVal"]))
     end
 
     test "a buyer with a GSTIN is B2B and carries it" do
@@ -348,6 +403,15 @@ defmodule QuantumBilling.EInvoiceTest do
 
       assert {:error, problems} = EInvoice.xml_for(invoice())
       assert Enum.any?(problems, &(&1 =~ "PIN code" and &1 =~ "Settings"))
+    end
+
+    # More than a paisa a line is not rounding; hiding it on the last line
+    # would send a wrong line to the IRP.
+    test "lines whose tax does not add up to the invoice's" do
+      wrong = Repo.update!(Ecto.Changeset.change(three_lines(), sgst_amount: 25_000))
+
+      assert {:error, problems} = EInvoice.xml_for(wrong)
+      assert Enum.any?(problems, &(&1 =~ "does not add up"))
     end
 
     test "a missing client city" do

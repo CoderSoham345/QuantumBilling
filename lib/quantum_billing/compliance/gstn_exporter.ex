@@ -530,14 +530,12 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
   # ── Line amounts ──────────────────────────────────────────────────────────
 
   # One map per invoice line, with its tax split into the heads. The single
-  # source for every table, so they cannot disagree.
+  # source for every table, so they cannot disagree. The heads are settled to
+  # the invoice's stored tax, as the e-invoice's are.
   defp lines(%Invoice{items: [_ | _] = items} = invoice) do
-    intra? = Invoice.intra_state?(invoice)
-
     items
-    |> Enum.map(fn item ->
-      {cgst, sgst, igst} = QuantumBilling.Tax.GST.line_heads(item, intra?)
-
+    |> Enum.zip(QuantumBilling.Tax.GST.invoice_line_heads(invoice, Invoice.intra_state?(invoice)))
+    |> Enum.map(fn {item, {cgst, sgst, igst}} ->
       %{
         hsn: presence(item.hsn_sac) || @fallback_hsn,
         rate: item.tax_rate || 0,
@@ -550,7 +548,6 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
         igst: igst
       }
     end)
-    |> settle_to_invoice(invoice)
   end
 
   # An invoice without line items: one line from its stored totals.
@@ -574,22 +571,6 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
         igst: igst
       }
     ]
-  end
-
-  # Stored heads are authoritative for issued documents, including invoices
-  # created before per-line half-rate rounding. Preserve those totals on export.
-  defp settle_to_invoice(lines, invoice) do
-    Enum.reduce(
-      [cgst: head(invoice, :cgst), sgst: head(invoice, :sgst), igst: head(invoice, :igst)],
-      lines,
-      fn {key, stored}, lines ->
-        diff = (stored || 0) - Enum.sum(Enum.map(lines, &Map.fetch!(&1, key)))
-
-        if diff != 0,
-          do: List.update_at(lines, -1, &Map.update!(&1, key, fn value -> value + diff end)),
-          else: lines
-      end
-    )
   end
 
   defp rate_lines(lines, heads) do
