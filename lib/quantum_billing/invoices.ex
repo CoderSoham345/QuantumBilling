@@ -686,9 +686,10 @@ defmodule QuantumBilling.Invoices do
   @doc """
   Queues IRP registration for an invoice.
 
-  Returns `{:ok, :queued}`, `{:ok, :already_registered}` or `{:error, reason}`,
-  `:gst_only` for a VAT business or invoice. The status becomes
-  "Pending E-Invoice" until the job finishes.
+  Returns `{:ok, :queued}`, `{:ok, :already_registered}` or `{:error, reason}`:
+  `:gst_only` for a VAT business or invoice, and `{:einvoice_ineligible, message}`
+  for a buyer without a GSTIN. The status becomes "Pending E-Invoice" until the
+  job finishes.
   """
   def queue_einvoice(%Invoice{irn: irn}) when is_binary(irn) and irn != "" do
     {:ok, :already_registered}
@@ -699,8 +700,11 @@ defmodule QuantumBilling.Invoices do
          true <- QuantumBilling.EInvoice.eligible?(invoice) do
       enqueue_einvoice(invoice)
     else
-      false -> {:error, :einvoice_ineligible}
-      error -> error
+      false ->
+        {:error, {:einvoice_ineligible, QuantumBilling.EInvoice.not_applicable_message(invoice)}}
+
+      error ->
+        error
     end
   end
 

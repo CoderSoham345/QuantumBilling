@@ -142,6 +142,23 @@ defmodule QuantumBillingWeb.API.ActionsTest do
       assert %{"error" => %{"code" => "einvoice_not_applicable"}} = json_response(conn, 409)
     end
 
+    test "rejects an export without a GSTIN as unsupported, with the same code" do
+      {raw, _key} = api_key_fixture(["invoices:e_invoice"])
+      invoice = invoice()
+
+      invoice =
+        Repo.update!(
+          Ecto.Changeset.change(invoice, client_gstin: nil, invoice_type: "Export Invoice")
+        )
+
+      conn = raw |> api_conn() |> api_post(~p"/api/v1/invoices/#{invoice.id}/e-invoice", %{})
+
+      assert %{"error" => %{"code" => "einvoice_not_applicable", "message" => message}} =
+               json_response(conn, 409)
+
+      assert message =~ "exports is not supported"
+    end
+
     test "queues registration and says so; a registered invoice says that instead" do
       {raw, _key} = api_key_fixture(["invoices:e_invoice"])
 

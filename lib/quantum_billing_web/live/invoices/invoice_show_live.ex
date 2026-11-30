@@ -95,6 +95,10 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
       {:error, :gst_only} ->
         {:noreply, put_flash(socket, :error, Tax.gst_only_message(:e_invoice))}
 
+      # The action is hidden for these, but a page loaded earlier can still send it.
+      {:error, {:einvoice_ineligible, message}} ->
+        {:noreply, put_flash(socket, :error, message)}
+
       {:error, reason} ->
         {:noreply,
          put_flash(socket, :error, "Could not queue the E-Invoice: #{ErrorMessages.text(reason)}")}

@@ -154,7 +154,21 @@ defmodule QuantumBilling.EInvoiceTest do
       invoice = invoice(%{"client_gstin" => nil})
       assert {:error, problems} = EInvoice.xml_for(invoice)
       assert Enum.any?(problems, &String.contains?(&1, "B2C"))
-      assert {:error, :einvoice_ineligible} = Invoices.queue_einvoice(invoice)
+      assert {:error, {:einvoice_ineligible, message}} = Invoices.queue_einvoice(invoice)
+      assert message =~ "B2C"
+    end
+
+    # Exports do need an IRN; calling one B2C would tell the user it needs none.
+    test "an export without a GSTIN is refused as unsupported, not as B2C" do
+      for attrs <- [%{"invoice_type" => "Export Invoice"}, %{"export_type" => "EXPORT_WITH_PAY"}] do
+        invoice = invoice(Map.put(attrs, "client_gstin", nil))
+        assert {:error, problems} = EInvoice.xml_for(invoice)
+        assert Enum.any?(problems, &String.contains?(&1, "exports is not supported"))
+        refute Enum.any?(problems, &String.contains?(&1, "B2C"))
+
+        assert {:error, {:einvoice_ineligible, message}} = Invoices.queue_einvoice(invoice)
+        assert message =~ "exports is not supported"
+      end
     end
 
     test "the seller comes from the organisation, split into its parts" do
