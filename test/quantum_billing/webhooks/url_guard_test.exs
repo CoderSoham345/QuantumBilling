@@ -213,9 +213,25 @@ defmodule QuantumBilling.Webhooks.UrlGuardTest do
       assert {:error, "could not be resolved"} = UrlGuard.pin_host("missing.smtp.test")
     end
 
+    test "the DNS-free SMTP check refuses blocked names and private literals only" do
+      QuantumBilling.FakeDNS.put("turns-private.example.test", [{10, 0, 0, 5}])
+
+      assert UrlGuard.check_smtp_host_name("smtp.example.com") == :ok
+      assert UrlGuard.check_smtp_host_name("turns-private.example.test") == :ok
+      assert UrlGuard.check_smtp_host_name("203.0.113.10") == :ok
+      assert {:error, _} = UrlGuard.check_smtp_host_name("127.0.0.1")
+      assert {:error, _} = UrlGuard.check_smtp_host_name("::1")
+      assert {:error, _} = UrlGuard.check_smtp_host_name("localhost")
+      assert {:error, _} = UrlGuard.check_smtp_host_name("db.internal")
+      assert {:error, _} = UrlGuard.check_smtp_host_name("")
+    end
+
     test "limits custom SMTP ports unless the operator opts in" do
       previous = Application.get_env(:quantum_billing, :smtp_allow_private_relay, false)
-      on_exit(fn -> Application.put_env(:quantum_billing, :smtp_allow_private_relay, previous) end)
+
+      on_exit(fn ->
+        Application.put_env(:quantum_billing, :smtp_allow_private_relay, previous)
+      end)
 
       Application.put_env(:quantum_billing, :smtp_allow_private_relay, false)
 

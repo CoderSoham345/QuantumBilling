@@ -70,6 +70,21 @@ defmodule QuantumBilling.Webhooks.UrlGuard do
 
   def check_smtp_host(_host), do: {:error, "must include a hostname"}
 
+  @doc """
+  The checks on an SMTP host that need no DNS: blocked names and private IP
+  literals. For the form while typing; `check_smtp_host/1` runs on save.
+  """
+  def check_smtp_host_name(host) when is_binary(host) and host != "" do
+    with :ok <- check_host_name(host) do
+      case :inet.parse_address(String.to_charlist(host)) do
+        {:ok, address} -> check_addresses([address])
+        {:error, _not_literal} -> :ok
+      end
+    end
+  end
+
+  def check_smtp_host_name(_host), do: {:error, "must include a hostname"}
+
   @doc "Resolves a hostname once and returns a checked public address for a pinned connection."
   def pin_host(host) when is_binary(host) and host != "" do
     with :ok <- check_host_name(host),

@@ -523,6 +523,19 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       assert has_element?(view, "#settings-form", "must be one of 25, 465, 587 or 252")
     end
 
+    test "a hostname is looked up on save, not while typing", %{conn: conn} do
+      QuantumBilling.FakeDNS.put("intranet-relay.example.test", [{10, 0, 0, 5}])
+      {:ok, view, _html} = live(conn, ~p"/settings/smtp")
+      params = %{"organization" => %{"smtp_host" => "intranet-relay.example.test"}}
+
+      view |> form("#settings-form", params) |> render_change()
+      refute has_element?(view, "#settings-form", "cannot point inside")
+
+      view |> form("#settings-form", params) |> render_submit()
+      assert has_element?(view, "#settings-form", "cannot point inside")
+      refute Settings.get_organization().smtp_host == "intranet-relay.example.test"
+    end
+
     test "the operator opt-in allows private relays on custom ports", %{conn: conn} do
       previous = Application.get_env(:quantum_billing, :smtp_allow_private_relay, false)
       Application.put_env(:quantum_billing, :smtp_allow_private_relay, true)

@@ -361,7 +361,24 @@ defmodule QuantumBilling.Settings.Organization do
     end
   end
 
+  # Runs on every keystroke, so no DNS here: `validate_smtp_relay/1` resolves on save.
   defp validate_smtp_host_guard(changeset) do
+    guard_smtp_host(changeset, &UrlGuard.check_smtp_host_name/1)
+  end
+
+  @doc """
+  Refuses an SMTP host that resolves to a private address. It looks the host
+  up in DNS, so `Settings.update_section/4` runs it on save, not while typing.
+  """
+  def validate_smtp_relay(changeset) do
+    if changeset.valid? do
+      guard_smtp_host(changeset, &UrlGuard.check_smtp_host/1)
+    else
+      changeset
+    end
+  end
+
+  defp guard_smtp_host(changeset, check) do
     host = get_field(changeset, :smtp_host)
 
     cond do
@@ -372,7 +389,7 @@ defmodule QuantumBilling.Settings.Organization do
         changeset
 
       true ->
-        case UrlGuard.check_smtp_host(host) do
+        case check.(host) do
           :ok -> changeset
           {:error, message} -> add_error(changeset, :smtp_host, message)
         end
