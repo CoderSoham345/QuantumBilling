@@ -19,6 +19,8 @@ defmodule QuantumBillingWeb.PublicQuotationLive do
   # Recorded on the audit row of a client's answer.
   @actor [via: "public link"]
 
+  @changed_notice "This quotation changed. Review the updated version before answering."
+
   @doc """
   The client's link for `token`, named with the current business's slug so
   the page knows whose books to open.
@@ -70,17 +72,33 @@ defmodule QuantumBillingWeb.PublicQuotationLive do
 
     if current.id == id and (current.revision != revision or current.status != status) do
       case Quotations.get_quotation_by_token(socket.assigns.token) do
-        nil -> {:noreply, gone(socket)}
+        nil ->
+          {:noreply, gone(socket)}
+
         updated ->
           {:noreply,
            socket
-           |> assign(:answer_error, "This quotation changed. Review the updated version before answering.")
+           |> assign(:answer_error, change_notice(current, updated, socket.assigns.answer_error))
            |> assign_quotation(updated)}
       end
     else
       {:noreply, socket}
     end
   end
+
+  # An edit asks the client to look again; an answer given elsewhere (another
+  # tab, or the business through the API) only says what happened.
+  defp change_notice(%Quotation{revision: old}, %Quotation{revision: new}, _notice)
+       when old != new,
+       do: @changed_notice
+
+  defp change_notice(_current, %Quotation{status: "Accepted"}, _notice),
+    do: "This quotation has already been accepted."
+
+  defp change_notice(_current, %Quotation{status: "Declined"}, _notice),
+    do: "This quotation has already been declined."
+
+  defp change_notice(_current, _updated, notice), do: notice
 
   # Re-read by the token: the quotation may have been binned, answered or
   # extended since the page opened.
@@ -99,7 +117,7 @@ defmodule QuantumBillingWeb.PublicQuotationLive do
 
             {:noreply,
              socket
-             |> assign(:answer_error, "This quotation changed. Review the updated version before answering.")
+             |> assign(:answer_error, @changed_notice)
              |> assign_quotation(current)}
 
           {:error, _reason} ->

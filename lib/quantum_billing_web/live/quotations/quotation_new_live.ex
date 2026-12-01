@@ -176,7 +176,10 @@ defmodule QuantumBillingWeb.QuotationNewLive do
       {:error, :stale_revision} ->
         {:noreply,
          socket
-         |> put_flash(:error, "This quotation changed while you were editing. Reload it and review the latest version.")
+         |> put_flash(
+           :error,
+           "This quotation changed while you were editing. Reload it and review the latest version."
+         )
          |> push_navigate(to: ~p"/quotations/#{socket.assigns.quotation}")}
 
       {:error, :locked} ->

@@ -428,7 +428,8 @@ defmodule QuantumBilling.Quotations do
   defp acceptance_audit_details(_quotation), do: %{}
 
   defp broadcast_quotation_changed(%Quotation{} = quotation) do
-    Events.broadcast(Events.quotation_topic(quotation.id),
+    Events.broadcast(
+      Events.quotation_topic(quotation.id),
       {:quotation_changed, quotation.id, quotation.revision, quotation.status}
     )
   end

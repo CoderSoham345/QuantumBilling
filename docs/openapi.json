@@ -1013,6 +1013,11 @@
             ],
             "description": "Expired: Draft or Sent past valid_until. Moving valid_until later revives it"
           },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Goes up by one on every edit. Send it back to accept or decline, so the answer applies only to the version the caller read"
+          },
           "quotation_date": {
             "type": "string",
             "format": "date"

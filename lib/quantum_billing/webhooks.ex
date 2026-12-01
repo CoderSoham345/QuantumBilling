@@ -175,7 +175,10 @@ defmodule QuantumBilling.Webhooks do
 
     data =
       if type == "quotation.accepted" and is_map(legacy_payload) do
-        Map.merge(data, Map.take(legacy_payload, ["accepted_revision", "accepted_total", "currency"]))
+        Map.merge(
+          data,
+          Map.take(legacy_payload, ["accepted_revision", "accepted_total", "currency"])
+        )
       else
         data
       end

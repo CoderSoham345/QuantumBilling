@@ -93,6 +93,11 @@ defmodule QuantumBillingWeb.PublicQuotationLiveTest do
     {:ok, view, _html} = live(conn, PublicQuotationLive.path(quotation.public_token))
     {:ok, _declined} = Quotations.decline(@actor, quotation)
 
+    # The open page learns of the answer, and doesn't call it an edit.
+    assert has_element?(view, "#public-quotation-error", "already been declined")
+    refute has_element?(view, "#public-quotation-error", "Review the updated version")
+    refute has_element?(view, "#public-accept-quotation")
+
     render_click(view, "accept", %{"revision" => to_string(quotation.revision)})
 
     assert has_element?(view, "#public-quotation-error")
@@ -103,6 +108,7 @@ defmodule QuantumBillingWeb.PublicQuotationLiveTest do
   test "an answer from an older quotation revision is refused",
        %{conn: conn, quotation: quotation} do
     {:ok, view, _html} = live(conn, PublicQuotationLive.path(quotation.public_token))
+
     Repo.update!(
       Ecto.Changeset.change(quotation, remarks: "Revised", revision: quotation.revision + 1)
     )
@@ -114,7 +120,10 @@ defmodule QuantumBillingWeb.PublicQuotationLiveTest do
     assert Quotations.get_quotation(quotation.id).status == "Draft"
   end
 
-  test "an open page receives edits and refreshes to the new revision", %{conn: conn, quotation: quotation} do
+  test "an open page receives edits and refreshes to the new revision", %{
+    conn: conn,
+    quotation: quotation
+  } do
     {:ok, view, _html} = live(conn, PublicQuotationLive.path(quotation.public_token))
 
     {:ok, updated} = Quotations.update_quotation(@actor, quotation, %{"remarks" => "New terms"})

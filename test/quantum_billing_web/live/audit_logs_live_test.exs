@@ -120,9 +120,7 @@ defmodule QuantumBillingWeb.AuditLogsLiveTest do
     {:ok, log} =
       Audit.log_event(:quotation_accepted, "Quotation", 42,
         label: "QT-0042",
-        accepted_revision: 3,
-        accepted_total: 118_000,
-        currency: "INR"
+        details: %{accepted_revision: 3, accepted_total: 118_000, currency: "INR"}
       )
 
     {:ok, view, _html} = live(conn, ~p"/settings/audit-logs")

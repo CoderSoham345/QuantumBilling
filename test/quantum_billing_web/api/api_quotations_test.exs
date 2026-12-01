@@ -221,15 +221,57 @@ defmodule QuantumBillingWeb.API.QuotationsTest do
       conn =
         raw
         |> api_conn()
-        |> api_post(~p"/api/v1/quotations/#{quotation.id}/accept", %{"revision" => quotation.revision})
+        |> api_post(~p"/api/v1/quotations/#{quotation.id}/accept", %{
+          "revision" => quotation.revision
+        })
+
       assert json_response(conn, 200)["data"]["status"] == "Accepted"
       assert Repo.get!(Quotation, quotation.id).status == "Accepted"
 
       conn =
         raw
         |> api_conn()
-        |> api_post(~p"/api/v1/quotations/#{quotation.id}/decline", %{"revision" => quotation.revision})
+        |> api_post(~p"/api/v1/quotations/#{quotation.id}/decline", %{
+          "revision" => quotation.revision
+        })
+
       assert json_response(conn, 409)["error"]["code"] == "invalid_transition"
+    end
+
+    test "answers with the revision a fetch returned, and only that one", %{client: client} do
+      {raw, _key} = api_key_fixture(["quotations:read", "quotations:write"])
+      quotation = quotation(client)
+
+      fetched =
+        raw |> api_conn() |> get(~p"/api/v1/quotations/#{quotation.id}") |> json_response(200)
+
+      revision = fetched["data"]["revision"]
+      assert revision == quotation.revision
+
+      {:ok, edited} = Quotations.update_quotation(@actor, quotation, %{"remarks" => "Revised"})
+      assert edited.revision == revision + 1
+
+      stale =
+        raw
+        |> api_conn()
+        |> api_post(~p"/api/v1/quotations/#{quotation.id}/accept", %{"revision" => revision})
+
+      assert json_response(stale, 409)["error"]["code"] == "stale_revision"
+
+      refetched =
+        raw |> api_conn() |> get(~p"/api/v1/quotations/#{quotation.id}") |> json_response(200)
+
+      assert refetched["data"]["revision"] == edited.revision
+
+      conn =
+        raw
+        |> api_conn()
+        |> api_post(~p"/api/v1/quotations/#{quotation.id}/accept", %{
+          "revision" => refetched["data"]["revision"]
+        })
+
+      assert json_response(conn, 200)["data"]["status"] == "Accepted"
+      assert json_response(conn, 200)["data"]["revision"] == edited.revision
     end
 
     test "returns 409 when a quotation changes between fetch and acceptance", %{client: client} do
@@ -250,9 +292,7 @@ defmodule QuantumBillingWeb.API.QuotationsTest do
                  not String.contains?(String.upcase(query), "FOR UPDATE") do
               Process.put(:quotation_revision_bumped, true)
 
-              Repo.update!(
-                Ecto.Changeset.change(quotation, revision: next_revision)
-              )
+              Repo.update!(Ecto.Changeset.change(quotation, revision: next_revision))
             end
           end,
           {quotation, quotation.revision + 1}
@@ -297,7 +337,9 @@ defmodule QuantumBillingWeb.API.QuotationsTest do
       assert Repo.get!(Quotation, open.id).status == "Draft"
     end
 
-    test "rejects an answer for a revision older than the one fetched by the API", %{client: client} do
+    test "rejects an answer for a revision older than the one fetched by the API", %{
+      client: client
+    } do
       {raw, _key} = api_key_fixture(["quotations:write"])
       quotation = quotation(client)
 
@@ -327,6 +369,7 @@ defmodule QuantumBillingWeb.API.QuotationsTest do
         raw
         |> api_conn()
         |> api_post(~p"/api/v1/quotations/#{expired.id}/accept", %{"revision" => expired.revision})
+
       assert json_response(conn, 409)["error"]["code"] == "invalid_transition"
 
       open = quotation(client)

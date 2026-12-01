@@ -204,7 +204,9 @@ defmodule QuantumBilling.QuotationsTest do
       assert audit.details["accepted_total"] == edited.grand_total
     end
 
-    test "concurrent edit and acceptance of one revision cannot overwrite each other", %{scope: scope} do
+    test "concurrent edit and acceptance of one revision cannot overwrite each other", %{
+      scope: scope
+    } do
       quotation = quotation_fixture(scope)
       test_pid = self()
 

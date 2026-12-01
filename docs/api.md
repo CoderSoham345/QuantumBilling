@@ -431,7 +431,7 @@ over 16 characters.
 
 ```json
 {
-  "id": 9, "number": "QT-0009", "status": "Sent",
+  "id": 9, "number": "QT-0009", "status": "Sent", "revision": 2,
   "quotation_date": "2026-11-20", "valid_until": "2026-12-20",
   "place_of_supply": "Maharashtra (27)", "currency": "INR",
   "tax_regime": "gst", "reverse_charge": false, "tax_breakdown": [],
@@ -448,7 +448,8 @@ over 16 characters.
 
 `status` is Draft, Sent, Accepted or Declined, or **Expired** for a Draft or
 Sent quotation whose `valid_until` has passed in the business's timezone.
-`?status=` filters by any of the five; the list pages like invoices. `invoice_id`
+`?status=` filters by any of the five; the list pages like invoices. `revision`
+starts at 1 and goes up by one on every edit; accept and decline need it. `invoice_id`
 is the invoice the quotation was converted into. A single quotation also has
 `items`, shaped like invoice lines. `public_url` appears only for a key with
 `quotations:write`.
@@ -476,7 +477,7 @@ the email is queued; a Draft becomes Sent. An expired quotation is refused with
 
 ### `POST /api/v1/quotations/:id/accept` · `POST /api/v1/quotations/:id/decline`
 
-Send the revision the caller last fetched:
+Send the `revision` from the caller's last `GET` of the quotation:
 
 ```json
 {"revision": 3}
