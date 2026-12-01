@@ -289,10 +289,10 @@ The [Business guide](docs/Business.md#18-current-implementation-limits) lists ev
 
 ## Contributors
 
-We couldn't have done this without you. Thank you to everyone who has contributed to QuantumBilling.
+### We couldn't have done this without you.
 
-<!-- Contributors from https://github.com/phravins/QuantumBilling/graphs/contributors, most commits first.
-     AI assistants and review bots (Claude, Codex, CodeRabbit) are left out. Add new contributors at the end. -->
+<!-- Contributors from https://github.com/phravins/QuantumBilling/graphs/contributors, most commits first, as
+     contrib.rocks draws them. AI assistants and review bots (Claude, Codex, CodeRabbit) are left out. Add new contributors at the end. -->
 <p>
   <a href="https://github.com/phravins" title="phravins"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/164343676&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="phravins"></a>
   <a href="https://github.com/WiseShrestha" title="WiseShrestha"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/84148379&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="WiseShrestha"></a>
