@@ -13,7 +13,6 @@
 <p align="center">
     <a href="#demo"><b>Demo</b></a> •
     <a href="docs/README.md"><b>Documentation</b></a> •
-    <a href="https://discord.gg/MSTNyRSPYW"><b>Discord</b></a> •
     <a href="CONTRIBUTING.md"><b>Contributing</b></a> •
     <a href="https://osworks.in"><b>OSWORKS</b></a>
 </p>
