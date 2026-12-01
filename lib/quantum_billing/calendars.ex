@@ -26,6 +26,8 @@ defmodule QuantumBilling.Calendars do
 
   @push_providers ~w(google caldav)
   @feed_token_bytes 32
+  @feed_creator_left "The owner who created this link is no longer an owner of this business. " <>
+                       "Create a new link so the current one stops working for them."
 
   # Connections
 
@@ -141,15 +143,34 @@ defmodule QuantumBilling.Calendars do
       where: m.user_id == ^user_id and m.business_id == ^business_id and m.role == "owner"
   end
 
-  @doc "Drops a departing member's push connections and their cascading event links."
+  @doc """
+  Drops a departing member's push connections and their cascading event links,
+  and marks the feed for a new link if they created it.
+
+  Runs inside the membership change. Returns the Google grants it removed, for
+  `revoke_grants/1` once that change has committed: a request to Google must
+  not hold the transaction open, nor be made for a change that rolls back.
+  """
   def disconnect_member(business, user_id) do
     Repo.with_business(business, fn ->
-      Repo.delete_all(
-        from c in Connection,
-          where: c.connected_by_id == ^user_id and c.provider in @push_providers
+      Repo.update_all(
+        from(c in Connection, where: c.provider == "feed" and c.connected_by_id == ^user_id),
+        set: [last_error: @feed_creator_left, updated_at: DateTime.utc_now(:second)]
       )
+
+      {_count, removed} =
+        Repo.delete_all(
+          from c in Connection,
+            where: c.connected_by_id == ^user_id and c.provider in @push_providers,
+            select: c
+        )
+
+      for %Connection{provider: "google", secret: token} <- removed, is_binary(token), do: token
     end)
   end
+
+  @doc "Asks Google to forget grants from `disconnect_member/2`. Best effort."
+  def revoke_grants(tokens) when is_list(tokens), do: Enum.each(tokens, &GoogleClient.revoke/1)
 
   @doc """
   Removes a connection and revokes the Google grant. Events already sent stay in the calendar.
@@ -282,44 +303,70 @@ defmodule QuantumBilling.Calendars do
     |> Enum.find(:ok, &match?({:error, _message}, &1))
   end
 
-  @doc "Syncs one connection and records how it went."
+  @doc """
+  Syncs one connection and records how it went.
+
+  No lock is held while a calendar is called, so removing or demoting an owner
+  never waits for a sync. Instead the connection is checked again before each
+  request, and each result is written under a short lock only while the
+  connection is unchanged. A membership change therefore lets at most the
+  request already in flight finish.
+  """
   def sync(%Connection{} = connection, %Date{} = today \\ Date.utc_today()) do
-    # A membership change deletes this row. Holding its lock until delivery
-    # finishes prevents a queued sync from sending after that change commits.
-    {:ok, result} =
-      Repo.transaction(
-        fn ->
-          case Repo.one(from c in Connection, where: c.id == ^connection.id, lock: "FOR UPDATE") do
-            nil ->
-              :ok
-
-            current ->
-              if current.connected_by_id &&
-                   Repo.exists?(owner_membership(current.connected_by_id)) do
-                sync_current(current, today)
-              else
-                record(current, {:error, :former_owner})
-              end
-          end
-        end,
-        timeout: :infinity
-      )
-
-    result
+    case Repo.get(Connection, connection.id) do
+      nil -> :ok
+      current -> record(current, sync_current(current, today))
+    end
   end
 
   defp sync_current(connection, today) do
-    result =
-      with {:ok, client} <- open(connection) do
-        items = items(today)
-        links = links(connection)
+    with :ok <- check(connection),
+         {:ok, client} <- open(connection) do
+      items = items(today)
+      links = links(connection)
 
-        with :ok <- push(connection, client, items, links) do
-          remove_stale(client, items, links, today)
-        end
+      with :ok <- push(connection, client, items, links) do
+        remove_stale(connection, client, items, links, today)
       end
+    end
+  end
 
-    record(connection, result)
+  # `:ok` while `connection` may still send; `:gone` once it was removed or
+  # connected again; `{:error, :former_owner}` if whoever connected it is no
+  # longer an owner.
+  defp check(connection, lock \\ :none) do
+    current = fetch(connection.id, lock)
+
+    cond do
+      is_nil(current) or not same_target?(current, connection) -> :gone
+      is_nil(current.connected_by_id) -> {:error, :former_owner}
+      Repo.exists?(owner_membership(current.connected_by_id)) -> :ok
+      true -> {:error, :former_owner}
+    end
+  end
+
+  defp fetch(id, :none), do: Repo.get(Connection, id)
+
+  defp fetch(id, :share),
+    do: Repo.one(from c in Connection, where: c.id == ^id, lock: "FOR SHARE")
+
+  defp same_target?(current, connection) do
+    Map.take(current, [:provider, :connected_by_id, :secret, :url, :username, :calendar_id]) ==
+      Map.take(connection, [:provider, :connected_by_id, :secret, :url, :username, :calendar_id])
+  end
+
+  # Writes the result of a request only while the connection is unchanged. The
+  # lock lasts for these writes, never for a request.
+  defp guarded(connection, write) do
+    {:ok, result} =
+      Repo.transaction(fn ->
+        with :ok <- check(connection, :share) do
+          write.()
+          :ok
+        end
+      end)
+
+    result
   end
 
   defp open(%Connection{provider: "google"} = connection) do
@@ -349,13 +396,15 @@ defmodule QuantumBilling.Calendars do
       if link && link.fingerprint == print do
         {:cont, :ok}
       else
-        case send_event(client, uid(business, item), item, link) do
-          {:ok, external_id, etag} ->
-            save_link(connection, link, item, external_id, etag, print)
-            {:cont, :ok}
-
-          {:error, _reason} = error ->
-            {:halt, error}
+        with :ok <- check(connection),
+             {:ok, external_id, etag} <- send_event(client, uid(business, item), item, link),
+             :ok <-
+               guarded(connection, fn ->
+                 save_link(connection, item, external_id, etag, print)
+               end) do
+          {:cont, :ok}
+        else
+          stop -> {:halt, stop}
         end
       end
     end)
@@ -370,21 +419,20 @@ defmodule QuantumBilling.Calendars do
     CaldavClient.put_event(url, username, password, uid, ICS.single_event(uid, item))
   end
 
-  defp save_link(connection, link, item, external_id, etag, print) do
-    link = link || %EventLink{connection_id: connection.id, item_key: item.key}
+  # An upsert, because connecting again clears the links while a sync may still
+  # hold the ones it read.
+  defp save_link(connection, item, external_id, etag, print) do
+    changes = [external_id: external_id, etag: etag, fingerprint: print, due_date: item.date]
 
-    link
-    |> Ecto.Changeset.change(
-      external_id: external_id,
-      etag: etag,
-      fingerprint: print,
-      due_date: item.date
+    Repo.insert!(
+      struct!(EventLink, [connection_id: connection.id, item_key: item.key] ++ changes),
+      on_conflict: [set: [updated_at: DateTime.utc_now(:second)] ++ changes],
+      conflict_target: [:connection_id, :item_key]
     )
-    |> Repo.insert_or_update!()
   end
 
   # Tasks leave once done or deleted; past GST deadlines stay as a record.
-  defp remove_stale(client, items, links, today) do
+  defp remove_stale(connection, client, items, links, today) do
     current = MapSet.new(items, & &1.key)
 
     links
@@ -392,13 +440,15 @@ defmodule QuantumBilling.Calendars do
     |> Enum.reject(&MapSet.member?(current, &1.item_key))
     |> Enum.filter(&removable?(&1, today))
     |> Enum.reduce_while(:ok, fn link, :ok ->
-      case delete_event(client, link) do
-        :ok ->
-          Repo.delete!(link)
-          {:cont, :ok}
-
-        {:error, _reason} = error ->
-          {:halt, error}
+      with :ok <- check(connection),
+           :ok <- delete_event(client, link),
+           :ok <-
+             guarded(connection, fn ->
+               Repo.delete_all(from l in EventLink, where: l.id == ^link.id)
+             end) do
+        {:cont, :ok}
+      else
+        stop -> {:halt, stop}
       end
     end)
   end
@@ -421,25 +471,29 @@ defmodule QuantumBilling.Calendars do
     |> Base.encode16(case: :lower)
   end
 
-  defp record(connection, :ok) do
-    connection
-    |> Ecto.Changeset.change(
-      last_synced_at: DateTime.utc_now(:second),
-      last_error: nil
-    )
-    |> Repo.update!()
+  # A connection removed or connected again during the sync is left alone.
+  defp record(_connection, :gone), do: :ok
 
+  defp record(connection, :ok) do
+    write_status(connection, last_synced_at: DateTime.utc_now(:second), last_error: nil)
     :ok
   end
 
   defp record(connection, {:error, reason}) do
     message = problem(reason)
-
-    connection
-    |> Ecto.Changeset.change(last_error: message)
-    |> Repo.update!()
-
+    write_status(connection, last_error: message)
     {:error, message}
+  end
+
+  # Matches on who connected it, so a sync never marks another owner's connection.
+  defp write_status(connection, changes) do
+    query =
+      case connection.connected_by_id do
+        nil -> from c in Connection, where: c.id == ^connection.id and is_nil(c.connected_by_id)
+        id -> from c in Connection, where: c.id == ^connection.id and c.connected_by_id == ^id
+      end
+
+    Repo.update_all(query, set: [updated_at: DateTime.utc_now(:second)] ++ changes)
   end
 
   # Fixed sentences: a server's own error text might carry a credential.

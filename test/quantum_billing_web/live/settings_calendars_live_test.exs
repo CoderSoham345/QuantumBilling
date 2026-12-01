@@ -94,6 +94,23 @@ defmodule QuantumBillingWeb.SettingsCalendarsLiveTest do
       assert has_element?(view, "#feed-create")
     end
 
+    test "asks for a new feed link once the owner who created it leaves", %{conn: conn} do
+      business = Businesses.default!()
+      creator = QuantumBilling.AccountsFixtures.owner_fixture()
+      creator_scope = %{QuantumBilling.Accounts.Scope.for_user(creator) | business: business}
+      {:ok, _token} = Calendars.regenerate_feed(creator_scope)
+      {:ok, _membership} = QuantumBilling.Accounts.remove_member(business, creator)
+
+      {:ok, view, _html} = live(conn, ~p"/settings/integrations")
+      assert has_element?(view, "#feed-warning")
+
+      view |> element("#feed-regenerate") |> render_click()
+
+      {:ok, view, _html} = live(conn, ~p"/settings/integrations")
+      refute has_element?(view, "#feed-warning")
+      assert has_element?(view, "#feed-active")
+    end
+
     test "a forged provider changes nothing", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/settings/integrations")
 

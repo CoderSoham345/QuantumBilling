@@ -205,6 +205,34 @@ defmodule QuantumBilling.CalendarsTest do
       refute_received {:caldav, _, _, _, _}
     end
 
+    test "a running sync stops before its next request once the owner is removed", %{
+      scope: scope
+    } do
+      owner_fixture()
+      connection = connect_caldav(scope)
+      task(scope)
+      task(scope, %{"title" => "File the return"})
+      Repo.delete_all(EventLink)
+      flush()
+      test = self()
+
+      # The owner is removed while the first event is on its way.
+      Req.Test.stub(@stub, fn conn ->
+        send(test, {:caldav, conn.method, conn.request_path, "", []})
+
+        if conn.method == "PUT",
+          do: QuantumBilling.Accounts.remove_member(scope.business, scope.user)
+
+        Plug.Conn.send_resp(conn, 201, "")
+      end)
+
+      assert :ok = Calendars.sync(connection)
+      assert_received {:caldav, "PUT", _path, _body, _headers}
+      refute_received {:caldav, _method, _path, _body, _headers}
+      refute Repo.get(Connection, connection.id)
+      refute Repo.exists?(EventLink)
+    end
+
     test "records why an existing orphaned connection cannot sync", %{scope: scope} do
       connection = connect_caldav(scope)
       membership = Businesses.get_membership(scope.user, scope.business.id)
@@ -383,6 +411,24 @@ defmodule QuantumBilling.CalendarsTest do
       assert Calendars.feed("bad\0slug", old) == :error
     end
 
+    test "losing the owner who created the link asks for a new one", %{scope: scope} do
+      creator = %{scope | user: owner_fixture()}
+      bystander = owner_fixture()
+      {:ok, token} = Calendars.regenerate_feed(creator)
+
+      assert {:ok, _} = QuantumBilling.Accounts.remove_member(scope.business, bystander)
+      refute Calendars.connections(scope)["feed"].last_error
+
+      assert {:ok, _} = QuantumBilling.Accounts.set_role(scope.business, creator.user, "staff")
+      assert Calendars.connections(scope)["feed"].last_error =~ "Create a new link"
+      assert {:ok, _calendar} = Calendars.feed(scope.business.slug, token)
+
+      {:ok, new_token} = Calendars.regenerate_feed(scope)
+      refute Calendars.connections(scope)["feed"].last_error
+      assert Calendars.feed(scope.business.slug, token) == :error
+      assert {:ok, _calendar} = Calendars.feed(scope.business.slug, new_token)
+    end
+
     test "a feed turned off stops working", %{scope: scope} do
       {:ok, token} = Calendars.regenerate_feed(scope)
       {:ok, _connection} = Calendars.disconnect(scope, "feed")
@@ -455,8 +501,11 @@ defmodule QuantumBilling.CalendarsTest do
       google = connect_google(scope)
       caldav = connect_caldav(other_scope)
       {:ok, feed_token} = Calendars.regenerate_feed(scope)
+      stub_google(self())
 
       assert {:ok, _} = QuantumBilling.Accounts.set_role(scope.business, scope.user, "staff")
+      assert_received {:google, "POST", "oauth2.googleapis.com", "/revoke", body}
+      assert URI.decode_query(body)["token"] == @refresh_token
       refute Repo.get(Connection, google.id)
       assert Repo.get!(Connection, caldav.id).connected_by_id == other_scope.user.id
       assert {:ok, _} = Calendars.feed(scope.business.slug, feed_token)
@@ -467,6 +516,32 @@ defmodule QuantumBilling.CalendarsTest do
                Calendars.connect_google(scope, "late-code", "https://app.test/callback")
 
       refute Repo.get_by(Connection, provider: "google")
+    end
+
+    test "removal revokes the grant once committed, and a refused revoke does not undo it", %{
+      scope: scope
+    } do
+      owner_fixture()
+      google = connect_google(scope)
+      test = self()
+
+      Req.Test.stub(@stub, fn conn ->
+        send(test, {:revoke, conn.request_path, Repo.in_transaction?()})
+        Plug.Conn.send_resp(conn, 500, "")
+      end)
+
+      assert {:ok, _} = QuantumBilling.Accounts.remove_member(scope.business, scope.user)
+      assert_received {:revoke, "/revoke", false}
+      refute Repo.get(Connection, google.id)
+    end
+
+    test "removing a member with no Google connection revokes nothing", %{scope: scope} do
+      owner_fixture()
+      connect_caldav(scope)
+      stub_google(self())
+
+      assert {:ok, _} = QuantumBilling.Accounts.remove_member(scope.business, scope.user)
+      refute_received {:google, _method, _host, _path, _body}
     end
 
     test "the code becomes an encrypted refresh token", %{scope: scope} do
