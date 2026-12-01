@@ -73,6 +73,7 @@ With it, a business can:
 - [Documentation](#documentation)
 - [Versions](#versions)
 - [Current limits](#current-limits)
+- [Contributors](#contributors)
 - [License](#license)
 
 ## How it works
@@ -285,6 +286,23 @@ The README and the [docs index](docs/README.md) state the release version. `Docs
 - **Limited VAT.** VAT covers invoicing, rates, credit notes and reports. It has no VAT return filing, no e-invoicing, and no currency conversion.
 
 The [Business guide](docs/Business.md#18-current-implementation-limits) lists every limit.
+
+## Contributors
+
+We couldn't have done this without you. Thank you to everyone who has contributed to QuantumBilling.
+
+<!-- Contributors from https://github.com/phravins/QuantumBilling/graphs/contributors, most commits first.
+     AI assistants and review bots (Claude, Codex, CodeRabbit) are left out. Add new contributors at the end. -->
+<p>
+  <a href="https://github.com/phravins" title="phravins"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/164343676&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="phravins"></a>
+  <a href="https://github.com/WiseShrestha" title="WiseShrestha"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/84148379&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="WiseShrestha"></a>
+  <a href="https://github.com/riteshbonthalakoti" title="riteshbonthalakoti"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/199930184&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="riteshbonthalakoti"></a>
+  <a href="https://github.com/priyanshiy1312-ui" title="priyanshiy1312-ui"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/285353667&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="priyanshiy1312-ui"></a>
+  <a href="https://github.com/Trunal2005" title="Trunal2005"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/183263614&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="Trunal2005"></a>
+  <a href="https://github.com/bhav-17" title="bhav-17"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/81704124&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="bhav-17"></a>
+  <a href="https://github.com/jerittajancy08-eng" title="jerittajancy08-eng"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/228553216&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="jerittajancy08-eng"></a>
+  <a href="https://github.com/agenticsymphony-tech" title="agenticsymphony-tech"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/u/326739730&w=128&h=128&fit=cover&mask=circle&maxage=7d" width="64" height="64" alt="agenticsymphony-tech"></a>
+</p>
 
 ## License
 
