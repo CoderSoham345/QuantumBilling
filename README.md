@@ -163,11 +163,11 @@ flowchart LR
 
 ## Demo
 
-An 11-minute walkthrough: creating a business, filling in company details, and billing with QuantumBilling.
+A one-minute tour: GST invoices, e-way bills, HSN search, GST deadlines and the dashboard.
 
 <p>
-  <a href="docs/assets/Video/QuantumBilling.mp4?raw=true">
-    <img src="docs/assets/Video/QuantumBilling-poster.jpg" alt="Watch the QuantumBilling demo video (11 minutes)" width="100%">
+  <a href="docs/assets/Video/QuantumBilling_Promo_1080p60.mp4?raw=true">
+    <img src="docs/assets/Video/QuantumBilling-Promo-poster.jpg" alt="Watch the QuantumBilling promo video (1 minute)" width="100%">
   </a>
 </p>
 
