@@ -56,6 +56,8 @@ defmodule QuantumBillingWeb.SettingsLive do
        max_entries: 1,
        max_file_size: Uploads.max_bytes(),
        auto_upload: true,
+       # Smaller chunks so a logo of a few hundred KB shows progress, not just 0% and 100%.
+       chunk_size: 16_000,
        progress: &handle_logo_progress/3
      )
      |> allow_upload(:backup_file,
@@ -750,8 +752,7 @@ defmodule QuantumBillingWeb.SettingsLive do
 
     with {:ok, path} <-
            consume_uploaded_entry(socket, entry, fn meta -> store_logo(meta, entry) end),
-         {:ok, saved} <-
-           Settings.update_section(organization, %{"doc_logo_path" => path}, :customization) do
+         {:ok, saved} <- save_logo(organization, path) do
       if organization.doc_logo_path != path, do: delete_logo_file(organization.doc_logo_path)
       {:noreply, socket |> assign_organization(saved) |> put_flash(:info, "Logo updated.")}
     else
@@ -764,6 +765,28 @@ defmodule QuantumBillingWeb.SettingsLive do
   end
 
   defp handle_logo_progress(:logo, _entry, socket), do: {:noreply, socket}
+
+  # The file is already on disk here, so a failed save removes it again rather
+  # than leaving it for the unused-upload sweep. The current logo's file is kept,
+  # because re-uploading the same image stores the same content-addressed path.
+  defp save_logo(organization, path) do
+    case Settings.update_section(organization, %{"doc_logo_path" => path}, :customization) do
+      {:ok, saved} ->
+        {:ok, saved}
+
+      {:error, changeset} ->
+        discard_new_logo(organization, path)
+        {:error, changeset}
+    end
+  rescue
+    error ->
+      discard_new_logo(organization, path)
+      reraise error, __STACKTRACE__
+  end
+
+  defp discard_new_logo(organization, path) do
+    if path != organization.doc_logo_path, do: delete_logo_file(path)
+  end
 
   defp store_logo(%{path: path}, entry) do
     {:ok, Uploads.store(path, entry.client_type)}
@@ -1197,8 +1220,23 @@ defmodule QuantumBillingWeb.SettingsLive do
         />
       </label>
       <div :for={entry <- @upload.entries} class="mt-2 flex items-center gap-2 text-xs">
-        <span class="truncate text-base-content/60">{entry.client_name}</span>
-        <span class="text-base-content/45">{entry.progress}%</span>
+        <span class="min-w-0 truncate text-base-content/60">{entry.client_name}</span>
+        <div
+          id={"logo-progress-#{entry.ref}"}
+          role="progressbar"
+          aria-label={"Uploading #{entry.client_name}"}
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow={entry.progress}
+          class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-base-content/10"
+        >
+          <div
+            class="h-full rounded-full bg-primary transition-[width] duration-200 ease-out"
+            style={"width: #{entry.progress}%"}
+          >
+          </div>
+        </div>
+        <span class="w-9 shrink-0 tabular-nums text-base-content/45">{entry.progress}%</span>
         <button
           type="button"
           phx-click="cancel_logo"

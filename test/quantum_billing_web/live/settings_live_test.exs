@@ -1007,6 +1007,64 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       assert is_nil(Settings.get_organization().doc_logo_path)
     end
 
+    test "a partly uploaded logo shows its progress", %{conn: conn} do
+      {:ok, view, _} = live(conn, ~p"/settings")
+
+      upload =
+        file_input(view, "#company-logo-upload", :logo, [
+          %{name: "logo.png", content: png(), type: "image/png"}
+        ])
+
+      render_upload(upload, "logo.png", 50)
+
+      assert has_element?(
+               view,
+               "#company-logo-upload [role=progressbar][aria-valuenow='50']"
+             )
+
+      assert is_nil(Settings.get_organization().doc_logo_path)
+    end
+
+    # The file is written before the database is, so a failed save must not
+    # leave it behind. A trigger stands in for the database refusing the update.
+    @tag :capture_log
+    test "a logo whose save fails is removed from disk", %{conn: conn} do
+      schema = QuantumBilling.Repo.business_schema!()
+
+      QuantumBilling.Repo.query!("""
+      CREATE FUNCTION "#{schema}".refuse_logo() RETURNS trigger AS $$
+      BEGIN RAISE EXCEPTION 'logo refused'; END $$ LANGUAGE plpgsql
+      """)
+
+      QuantumBilling.Repo.query!("""
+      CREATE TRIGGER refuse_logo BEFORE INSERT OR UPDATE OF doc_logo_path
+      ON "#{schema}".organization_settings
+      FOR EACH ROW EXECUTE FUNCTION "#{schema}".refuse_logo()
+      """)
+
+      {:ok, view, _} = live(conn, ~p"/settings")
+      Process.unlink(view.pid)
+      ref = Process.monitor(view.pid)
+      content = png()
+
+      upload =
+        file_input(view, "#company-logo-upload", :logo, [
+          %{name: "logo.png", content: content, type: "image/png"}
+        ])
+
+      hash = :crypto.hash(:sha256, content) |> Base.encode16(case: :lower) |> binary_part(0, 32)
+      stored = Path.join(QuantumBilling.Uploads.directory(), "#{schema}-#{hash}.png")
+
+      try do
+        render_upload(upload, "logo.png")
+      catch
+        :exit, _ -> :ok
+      end
+
+      assert_receive {:DOWN, ^ref, :process, _, {%Postgrex.Error{}, _}}
+      refute File.exists?(stored)
+    end
+
     test "removing a logo unlinks only this business's copy", %{conn: conn, user: owner} do
       {:ok, view, _html} = live(conn, ~p"/settings/customization")
 
