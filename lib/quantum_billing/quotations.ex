@@ -208,11 +208,6 @@ defmodule QuantumBilling.Quotations do
     quotation |> Quotation.token_changeset() |> Repo.update()
   end
 
-  @doc "As `get_quotation/1`, but raises when missing."
-  def get_quotation!(id) do
-    get_quotation(id) || raise Ecto.NoResultsError, queryable: Quotation
-  end
-
   defp with_assocs(nil), do: nil
 
   defp with_assocs(%Quotation{} = quotation) do
