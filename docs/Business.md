@@ -72,7 +72,7 @@ Each account sees a short onboarding flow at `/onboarding` once, on its next sig
 
 ## 4. Configure the firm before invoicing
 
-Settings are divided into independently saved sections. A change in one section is validated against that section's fields. Only business owners can change the bank or UPI details shown to customers. Payee changes notify the owners and appear in the audit log with account numbers masked.
+Settings are divided into independently saved sections. A change in one section is validated against that section's fields. Only business owners can change the bank or UPI details shown to customers. Payee changes notify the owners and appear in the audit log with account numbers masked. Each invoice keeps the bank and UPI details it was issued with, so a change applies to new invoices only: the PDF, public page and UPI QR of an invoice already issued keep the old details. A quotation, which is not paid, shows the current details.
 
 | Section | Business information maintained |
 | --- | --- |
@@ -309,7 +309,7 @@ Online payment is offered for INR invoices only. An invoice in another currency 
 
 Razorpay payment links request the full invoice amount with partial payments disabled. Credentials are read from the organization's saved settings first, then the environment. Development/test can allow simulated payment links; a simulated URL does not prove a payment can be collected. Production missing-key and request failures return an error instead of inventing a successful live link.
 
-Direct UPI QR codes use the configured business UPI VPA, payee name, invoice reference, and amount. Without a configured VPA, a payment QR is not drawn. A scanned QR by itself does not mark the invoice paid; the application needs a verified provider webhook or an explicit reconciliation operation.
+Direct UPI QR codes use the UPI VPA the invoice was issued with (see section 4), payee name, invoice reference, and amount. Without a configured VPA, a payment QR is not drawn. A scanned QR by itself does not mark the invoice paid; the application needs a verified provider webhook or an explicit reconciliation operation.
 
 The Razorpay webhook checks a signature over the raw request body, applies source rate limits, deduplicates provider events, and checks invoice currency/amount before marking an invoice Paid. Payment-link events also check the link identifier where one was issued. The amount check accepts a payment from the invoice total up to 5% over it, which covers a gateway fee the customer pays; anything outside that is rejected, audited and raised to the owner. It does not maintain a partial-payment balance or allocate an overpayment account. Configure a business callback at `/api/webhooks/razorpay/:slug`; the legacy `/api/webhooks/razorpay` path resolves business 1. This selects that business's webhook ledger and invoice numbering independently of browser sessions. Signature verification uses that business's own Razorpay webhook secret from Settings → Integrations, so one business cannot sign deliveries for another; business 1 alone falls back to the deployment's `RAZORPAY_WEBHOOK_SECRET` while it has none.
 

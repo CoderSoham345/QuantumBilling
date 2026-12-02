@@ -80,6 +80,11 @@ defmodule QuantumBilling.Invoices.Invoice do
     field :company_address_ar, :string
     field :company_vat_country, :string
 
+    # The bank and UPI details the invoice was issued with, string keys. nil
+    # (a quotation) means the business's current details.
+    # See Organization.payee_snapshot/1 and Organization.with_payee/2.
+    field :payee_snapshot, :map
+
     field :remarks, :string
     field :terms, :string
 
@@ -171,7 +176,7 @@ defmodule QuantumBilling.Invoices.Invoice do
   @trusted ~w(invoice_number company_name company_address company_gstin company_state
               status template_id layout_xml tax_regime prices_include_tax
               round_to_whole_units company_tax_number quotation_id company_name_ar
-              company_address_ar company_vat_country)a
+              company_address_ar company_vat_country payee_snapshot)a
 
   @doc """
   Builds an invoice changeset, including its line items.

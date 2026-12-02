@@ -625,6 +625,32 @@ defmodule QuantumBilling.Settings.Organization do
     }
   end
 
+  @payee @bank ++ ~w(upi_vpa upi_payee_name)a
+
+  @doc "The fields that decide where customers pay: the bank details and the UPI ID."
+  def payee_fields, do: @payee
+
+  @doc """
+  The payee details a new invoice snapshots from the business, with string
+  keys as they come back from the database.
+  """
+  def payee_snapshot(organization) do
+    Map.new(@payee, &{Atom.to_string(&1), Map.get(organization, &1)})
+  end
+
+  @doc """
+  `organization` with the payee details `invoice` was issued with, so a later
+  change in Settings can't change where an invoice already sent asks to be
+  paid. An invoice without a snapshot (a quotation) takes the current details.
+  """
+  def with_payee(%__MODULE__{} = organization, %{payee_snapshot: %{} = snapshot}) do
+    Enum.reduce(@payee, organization, fn field, acc ->
+      Map.put(acc, field, Map.get(snapshot, Atom.to_string(field)))
+    end)
+  end
+
+  def with_payee(organization, _invoice), do: organization
+
   def date_formats, do: @date_formats
   def timezones, do: @timezones
   def languages, do: @languages

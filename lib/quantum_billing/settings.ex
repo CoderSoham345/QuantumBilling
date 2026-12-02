@@ -18,7 +18,7 @@ defmodule QuantumBilling.Settings do
   alias QuantumBilling.SecurityAlerts
   alias QuantumBilling.Settings.Organization
 
-  @payee_fields ~w(bank_account_name bank_name bank_account_number bank_ifsc bank_branch upi_vpa upi_payee_name)a
+  @payee_fields Organization.payee_fields()
 
   @doc "The settings fields that determine where customers pay."
   def payee_fields, do: @payee_fields

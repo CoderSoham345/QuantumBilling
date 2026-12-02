@@ -535,6 +535,7 @@ defmodule QuantumBilling.Invoices do
         |> Map.put(:default_currency, Organization.currency_code(locked))
         |> Map.merge(Organization.invoice_tax_snapshot(locked))
         |> Map.merge(Organization.zatca_snapshot(locked))
+        |> Map.put(:payee_snapshot, Organization.payee_snapshot(locked))
         |> with_quotation(quotation)
 
       Invoice.changeset(%Invoice{}, attrs, trusted)
@@ -631,7 +632,7 @@ defmodule QuantumBilling.Invoices do
   @doc """
   Updates an invoice in place.
 
-  The number and company block never change. The layout snapshot is refreshed
+  The number, company block and payee details never change. The layout snapshot is refreshed
   only while the invoice is a draft.
   """
   def update_invoice(%Invoice{} = invoice, attrs) do

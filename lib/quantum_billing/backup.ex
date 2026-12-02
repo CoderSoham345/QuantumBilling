@@ -99,7 +99,8 @@ defmodule QuantumBilling.Backup do
                      company_tax_number client_tax_number reverse_charge prices_include_tax
                      round_to_whole_units quotation_id
                      rc_cgst_amount rc_sgst_amount rc_igst_amount rc_cess_amount
-                     company_name_ar company_address_ar company_vat_country inserted_at)a
+                     company_name_ar company_address_ar company_vat_country payee_snapshot
+                     inserted_at)a
 
   # deleted_at and public_token travel too: binned quotations stay in the Bin,
   # and a client's emailed link keeps working after a restore.
@@ -304,6 +305,7 @@ defmodule QuantumBilling.Backup do
 
           restore_organization!(data["organization"])
           fill_vat_country!()
+          fill_payee_snapshot!()
 
           # Rows keep their ids, so move every sequence past them.
           Enum.each(
@@ -762,6 +764,23 @@ defmodule QuantumBilling.Backup do
     end
 
     :ok
+  end
+
+  # A backup from before payee snapshots has none on its invoices, which would
+  # then show today's bank and UPI details. They take the restored business's
+  # details, as the AddInvoicePayeeSnapshot migration did.
+  defp fill_payee_snapshot! do
+    case Repo.one(from o in Organization, order_by: [asc: o.id], limit: 1) do
+      nil ->
+        :ok
+
+      organization ->
+        Repo.update_all(from(i in Invoice, where: is_nil(i.payee_snapshot)),
+          set: [payee_snapshot: Organization.payee_snapshot(organization)]
+        )
+
+        :ok
+    end
   end
 
   # Raw SQL skips Ecto's prefix, so the table is named with its schema.
