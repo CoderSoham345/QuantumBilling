@@ -20,7 +20,9 @@ defmodule QuantumBilling.Backup do
   alias QuantumBilling.DesignAssets
   alias QuantumBilling.DesignAssets.DesignAsset
   alias QuantumBilling.EWayBills.EWayBill
+  alias QuantumBilling.EWayBills.EWayBillExtension
   alias QuantumBilling.EWayBills.PartBUpdate
+  alias QuantumBilling.EWayBills.Validity
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Invoices.InvoiceItem
   alias QuantumBilling.Money.Paise
@@ -31,11 +33,12 @@ defmodule QuantumBilling.Backup do
   alias QuantumBilling.Settings.Organization
   alias QuantumBilling.TaxRates.TaxRate
   alias QuantumBilling.Templates.InvoiceTemplate
+  alias QuantumBilling.Uploads
 
-  @version "3.3"
+  @version "3.4"
 
   # Older files are still restored; upgrade/1 brings them to the current shape.
-  @readable_versions ["2.0", "2.1", "3.0", "3.1", "3.2", @version]
+  @readable_versions ["2.0", "2.1", "3.0", "3.1", "3.2", "3.3", @version]
 
   # Before 3.2 every record was GST; these are the VAT columns' values for it.
   @gst_defaults %{
@@ -74,7 +77,7 @@ defmodule QuantumBilling.Backup do
                           vat_country prices_include_tax round_to_whole_units
                           credit_note_prefix credit_note_next_number debit_note_prefix
                           debit_note_next_number quotation_prefix quotation_next_number
-                          quotation_validity_days)a
+                          quotation_validity_days company_name_ar address_ar)a
 
   @client_fields ~w(id client_type name display_name gstin pan legal_name business_type category
                     phone_country_code phone email billing_line1 billing_line2 billing_city
@@ -94,11 +97,15 @@ defmodule QuantumBilling.Backup do
                      razorpay_payment_url razorpay_payment_id public_token template_id
                      layout_xml deleted_at custom_fields tax_regime vat_amount tax_breakdown
                      company_tax_number client_tax_number reverse_charge prices_include_tax
-                     round_to_whole_units quotation_id)a
+                     round_to_whole_units quotation_id
+                     rc_cgst_amount rc_sgst_amount rc_igst_amount rc_cess_amount
+                     company_name_ar company_address_ar company_vat_country payee_snapshot
+                     inserted_at)a
 
   # deleted_at and public_token travel too: binned quotations stay in the Bin,
   # and a client's emailed link keeps working after a restore.
-  @quotation_fields ~w(id number quotation_date valid_until status place_of_supply currency
+  @quotation_fields ~w(id number quotation_date valid_until status revision accepted_revision
+                       accepted_total accepted_at place_of_supply currency
                        client_id client_name client_gstin client_pan client_billing_address
                        client_email client_state client_city client_pincode client_tax_number
                        company_name company_address company_gstin company_state
@@ -106,7 +113,8 @@ defmodule QuantumBilling.Backup do
                        round_to_whole_units total_items total_quantity taxable_value
                        cgst_amount sgst_amount igst_amount cess_amount vat_amount tax_breakdown
                        round_off grand_total remarks terms template_id layout_xml
-                       custom_fields public_token deleted_at inserted_at)a
+                       custom_fields public_token deleted_at inserted_at
+                       rc_cgst_amount rc_sgst_amount rc_igst_amount rc_cess_amount)a
 
   @quotation_item_fields ~w(id quotation_id description hsn_sac quantity unit rate tax_rate
                             amount position custom_fields tax_rate_id tax_rate_bp tax_category
@@ -117,9 +125,16 @@ defmodule QuantumBilling.Backup do
 
   @e_way_bill_fields ~w(id invoice_id ewb_number ewb_date valid_until status distance_km
                         mode_of_transport vehicle_number transporter_id transporter_name
-                        cancelled_at cancellation_reason deleted_at portal_mode custom_fields)a
+                        cancelled_at cancellation_reason deleted_at portal_mode custom_fields
+                        transport_document_number transport_document_date)a
 
-  @part_b_fields ~w(id e_way_bill_id vehicle_number mode_of_transport place reason updated_on)a
+  @part_b_fields ~w(id e_way_bill_id vehicle_number mode_of_transport place reason updated_on
+                    transport_document_number transport_document_date)a
+
+  @extension_fields ~w(id e_way_bill_id previous_valid_until valid_until reason remarks
+                       consignment_status transit_type address from_place from_state
+                       from_pincode remaining_distance_km mode_of_transport vehicle_number
+                       transport_document_number transport_document_date extended_on)a
 
   @template_fields ~w(id name layout_xml accent is_default archived_at)a
 
@@ -127,8 +142,11 @@ defmodule QuantumBilling.Backup do
   @profile_fields ~w(id title frequency next_run_date status auto_send_email client_id
                      items_json deleted_at custom_fields)a
 
+  @reverse_charge_fields ~w(rc_cgst_amount rc_sgst_amount rc_igst_amount rc_cess_amount
+                            rc_tax_amount)a
+
   @credit_note_fields ~w(id note_number note_type invoice_id client_id reason subtotal tax_total
-                         grand_total status custom_fields tax_regime tax_breakdown note_date)a
+                         grand_total status custom_fields tax_regime tax_breakdown note_date rc_tax_amount)a
 
   @tax_rate_fields ~w(id name category rate_bp exemption_reason is_default position archived_at
                       inserted_at)a
@@ -164,12 +182,19 @@ defmodule QuantumBilling.Backup do
     {:invoice_items, InvoiceItem, @item_fields},
     {:e_way_bills, EWayBill, @e_way_bill_fields},
     {:e_way_bill_part_b_updates, PartBUpdate, @part_b_fields},
+    {:e_way_bill_extensions, EWayBillExtension, @extension_fields},
     {:recurring_profiles, RecurringProfile, @profile_fields},
     {:credit_notes, CreditNote, @credit_note_fields},
     {:compliance_tasks, ComplianceTask, @compliance_task_fields},
     {:compliance_filings, ComplianceFiling, @compliance_filing_fields},
     {:audit_logs, AuditLog, @audit_fields}
   ]
+
+  # Another business's upload, as it appears in a path or inside a saved design.
+  @business_upload ~r"/uploads/biz_[1-9][0-9]*-[0-9a-f]{32}\.(?:png|jpg|gif|webp)"
+
+  # Sections whose rows keep a design, which may show uploaded images.
+  @layout_sections ~w(templates invoices quotations)
 
   # Postgres allows at most 65,535 bind parameters per statement.
   @max_parameters 20_000
@@ -248,7 +273,8 @@ defmodule QuantumBilling.Backup do
   def restore_json(json_string) when is_binary(json_string) do
     with {:ok, data} <- decode(json_string),
          :ok <- check_version(data) do
-      data = data |> upgrade() |> keep_valid_assets() |> keep_valid_definitions()
+      data =
+        data |> upgrade() |> keep_valid_assets() |> keep_valid_definitions() |> adopt_uploads()
 
       # No timeout: a large restore is one long transaction.
       Repo.transaction(
@@ -260,6 +286,7 @@ defmodule QuantumBilling.Backup do
           Repo.delete_all(CreditNote)
           Repo.delete_all(InvoiceItem)
           Repo.delete_all(PartBUpdate)
+          Repo.delete_all(EWayBillExtension)
           Repo.delete_all(EWayBill)
           Repo.delete_all(Invoice)
           Repo.delete_all(QuotationItem)
@@ -277,10 +304,12 @@ defmodule QuantumBilling.Backup do
             end)
 
           restore_organization!(data["organization"])
+          fill_vat_country!()
+          fill_payee_snapshot!()
 
           # Rows keep their ids, so move every sequence past them.
           Enum.each(
-            ~w(field_definitions tax_rates clients quotations quotation_items invoices invoice_items e_way_bills e_way_bill_part_b_updates
+            ~w(field_definitions tax_rates clients quotations quotation_items invoices invoice_items e_way_bills e_way_bill_part_b_updates e_way_bill_extensions
                invoice_templates design_assets recurring_profiles credit_notes compliance_tasks
                compliance_filings audit_logs),
             &resync_sequence/1
@@ -323,6 +352,97 @@ defmodule QuantumBilling.Backup do
   end
 
   defp keep_valid_assets(data), do: data
+
+  # A backup made in another business points at that business's files, and it
+  # may delete them later. This business gets its own copy of each, made before
+  # the transaction (a copy left by a failed restore is removed by
+  # UploadSweepWorker). A file missing on this server keeps its path.
+  defp adopt_uploads(data) do
+    copies =
+      data
+      |> business_uploads()
+      |> Enum.uniq()
+      |> Enum.reduce(%{}, fn path, copies ->
+        case Uploads.adopt(path) do
+          {:ok, ^path} -> copies
+          {:ok, copy} -> Map.put(copies, path, copy)
+          :error -> copies
+        end
+      end)
+
+    if copies == %{}, do: data, else: point_at_copies(data, copies)
+  end
+
+  defp business_uploads(data) do
+    logo =
+      case data["organization"] do
+        %{"doc_logo_path" => path} when is_binary(path) -> Regex.scan(@business_upload, path)
+        _no_logo -> []
+      end
+
+    assets =
+      for %{"path" => path} when is_binary(path) <- rows(data, "design_assets"),
+          match <- Regex.scan(@business_upload, path),
+          do: match
+
+    designs =
+      for section <- @layout_sections,
+          %{"layout_xml" => xml} when is_binary(xml) <- rows(data, section),
+          match <- Regex.scan(@business_upload, xml),
+          do: match
+
+    Enum.map(logo ++ assets ++ designs, fn [path] -> path end)
+  end
+
+  defp point_at_copies(data, copies) do
+    swap = fn path -> Map.get(copies, path, path) end
+
+    data =
+      Map.update(data, "organization", nil, fn
+        %{"doc_logo_path" => path} = organization when is_binary(path) ->
+          Map.put(organization, "doc_logo_path", swap.(path))
+
+        other ->
+          other
+      end)
+
+    # Two businesses' copies of one image become one path, which is unique.
+    data =
+      update_rows(data, "design_assets", fn rows ->
+        rows
+        |> Enum.map(fn
+          %{"path" => path} = row when is_binary(path) -> Map.put(row, "path", swap.(path))
+          row -> row
+        end)
+        |> Enum.uniq_by(fn row -> row["path"] end)
+      end)
+
+    Enum.reduce(@layout_sections, data, fn section, data ->
+      update_rows(data, section, fn rows ->
+        Enum.map(rows, fn
+          %{"layout_xml" => xml} = row when is_binary(xml) ->
+            Map.put(row, "layout_xml", Regex.replace(@business_upload, xml, swap))
+
+          row ->
+            row
+        end)
+      end)
+    end)
+  end
+
+  defp rows(data, section) do
+    case data[section] do
+      rows when is_list(rows) -> rows
+      _absent_or_malformed -> []
+    end
+  end
+
+  defp update_rows(data, section, fun) do
+    case data[section] do
+      rows when is_list(rows) -> Map.put(data, section, fun.(rows))
+      _absent_or_malformed -> data
+    end
+  end
 
   # Field definitions skip their changeset on restore, so the shape is checked here.
   defp keep_valid_definitions(%{"field_definitions" => rows} = data) when is_list(rows) do
@@ -408,9 +528,32 @@ defmodule QuantumBilling.Backup do
 
   # 3.2 had no quotations; their sections are simply absent, and invoices'
   # quotation_id reads as nil.
-  defp upgrade(%{"version" => "3.2"} = data), do: Map.put(data, "version", @version)
+  defp upgrade(%{"version" => "3.2"} = data), do: data |> Map.put("version", "3.3") |> upgrade()
+
+  # 3.3 had no e-way bill extensions or transport documents: the section is
+  # absent and the columns read as nil. Bill expiry was stored as local IST.
+  defp upgrade(%{"version" => "3.3"} = data) do
+    data
+    |> Map.update("e_way_bills", [], fn
+      rows when is_list(rows) -> Enum.map(rows, &upgrade_bill_validity/1)
+      other -> other
+    end)
+    |> Map.put("version", @version)
+  end
 
   defp upgrade(data), do: data
+
+  defp upgrade_bill_validity(%{"valid_until" => value} = row) do
+    case Ecto.Type.cast(:naive_datetime, value) do
+      {:ok, %NaiveDateTime{} = expiry} ->
+        Map.put(row, "valid_until", Validity.from_ist(expiry))
+
+      _nil_or_invalid ->
+        row
+    end
+  end
+
+  defp upgrade_bill_validity(row), do: row
 
   defp rupees_to_paise(row, fields) when is_map(row) do
     Enum.reduce(fields, row, fn field, acc ->
@@ -526,7 +669,16 @@ defmodule QuantumBilling.Backup do
     cast =
       for field <- fields, into: %{} do
         value = Map.get(row, Atom.to_string(field), Map.get(row, field))
+
+        value =
+          if schema == Quotation and field == :revision and
+               not Map.has_key?(row, "revision") and not Map.has_key?(row, :revision),
+             do: 1,
+             else: value
+
         value = if field == :custom_fields and is_nil(value), do: %{}, else: value
+        # Files from before GST reverse charge have none of its tax: 0.
+        value = if field in @reverse_charge_fields and is_nil(value), do: 0, else: value
 
         case Ecto.Type.cast(stored_type(schema, field), value) do
           {:ok, cast} -> {field, cast}
@@ -596,6 +748,40 @@ defmodule QuantumBilling.Backup do
 
   defp restore_organization!(_other),
     do: Repo.rollback("Settings in the backup are not an object.")
+
+  # A backup from before ZATCA Phase 1 has no VAT country on its invoices, so a
+  # restored Saudi invoice would lose its QR code. Its VAT invoices take the
+  # business's VAT country, as the AddZatcaFields migration did.
+  defp fill_vat_country! do
+    country =
+      Repo.one(from o in Organization, order_by: [asc: o.id], limit: 1, select: o.vat_country)
+
+    if country do
+      Repo.update_all(
+        from(i in Invoice, where: i.tax_regime == "vat" and is_nil(i.company_vat_country)),
+        set: [company_vat_country: country]
+      )
+    end
+
+    :ok
+  end
+
+  # A backup from before payee snapshots has none on its invoices, which would
+  # then show today's bank and UPI details. They take the restored business's
+  # details, as the AddInvoicePayeeSnapshot migration did.
+  defp fill_payee_snapshot! do
+    case Repo.one(from o in Organization, order_by: [asc: o.id], limit: 1) do
+      nil ->
+        :ok
+
+      organization ->
+        Repo.update_all(from(i in Invoice, where: is_nil(i.payee_snapshot)),
+          set: [payee_snapshot: Organization.payee_snapshot(organization)]
+        )
+
+        :ok
+    end
+  end
 
   # Raw SQL skips Ecto's prefix, so the table is named with its schema.
   defp resync_sequence(table) do

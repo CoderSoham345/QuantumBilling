@@ -62,7 +62,9 @@ Team administration at `/settings/team` works on the selected business. Owners c
 
 Registration accepts the first account on an empty installation; subsequent registration requires an invitation. Invitations bind an email address to a business and a role, expire, and are claimed once. The context can add an existing account to an invited business, or let a new account accept pending invitations for its email.
 
-Authentication features include password sign-in, email confirmation, emailed sign-in links, forgotten-password reset, password and email changes, optional remembered sessions, and TOTP two-factor authentication with recovery codes. An ordinary newly registered password account starts unconfirmed; the confirmation email completes activation. Demo account provisioning is described separately in [Getting started](getting-started.md), without publishing a shared password in this guide.
+Authentication features include password sign-in, email confirmation, emailed sign-in links, forgotten-password reset, password and email changes, optional remembered sessions, and TOTP two-factor authentication with recovery codes. The first account on a new installation starts unconfirmed; its confirmation email completes activation. An account created from an invitation is confirmed at sign-up, because the invitation link already proved the address, and can sign in straight away. Demo account provisioning is described separately in [Getting started](getting-started.md), without publishing a shared password in this guide.
+
+Cancel on the two-factor setup screen discards a pending enrolment. To turn off active two-factor authentication, use **Turn off** after a recent sign-in. That action sends a security alert email.
 
 ### First sign-in
 
@@ -70,11 +72,11 @@ Each account sees a short onboarding flow at `/onboarding` once, on its next sig
 
 ## 4. Configure the firm before invoicing
 
-Settings are divided into independently saved sections. A change in one section is validated against that section's fields.
+Settings are divided into independently saved sections. A change in one section is validated against that section's fields. Only business owners can change the bank or UPI details shown to customers. Payee changes notify the owners and appear in the audit log with account numbers masked. Each invoice keeps the bank and UPI details it was issued with, so a change applies to new invoices only: the PDF, public page and UPI QR of an invoice already issued keep the old details. A quotation, which is not paid, shows the current details.
 
 | Section | Business information maintained |
 | --- | --- |
-| Company profile | Read-only summary of the business: logo, names, GSTIN/PAN/state, address and contacts, financial year, currency and team size, with links to the sections that edit them. `/settings` opens here. |
+| Company profile | Choose **Add logo** or **Change logo** to upload a company image. It saves automatically. The profile also shows names, GSTIN/PAN/state, address and contacts, financial year, currency and team size, with links to edit them. `/settings` opens here. |
 | General | Company/trade name, address, city, PIN, phone, contact email, GSTIN, PAN, state, currency, financial year, time zone, and date format. |
 | Invoice | Number prefix, next number, number padding, default due days, default terms, and the bank details (account name, bank, account number, IFSC, branch) printed by a design's Payment details block. |
 | E-Way Bill | Default transport mode, transporter identifier, value threshold, and an auto-generate preference. Hidden for a VAT business. |
@@ -88,6 +90,8 @@ Settings are divided into independently saved sections. A change in one section 
 | Backup & Restore | JSON business data export and restore. |
 | Data model | Owners only, at `/settings/data-model`: the business's own fields on clients, invoices, invoice lines, credit notes, e-way bills, and recurring profiles. See [Custom fields](#custom-fields). |
 
+New invoice and recurring profile dates, dashboard and report periods, compliance dates, and the Bin's relative deletion labels follow the business time zone. In India the next calendar day starts at midnight IST.
+
 Some preferences are stored ahead of complete operational support. In particular, invoice totals currently keep cess at zero; saving cess/TDS flags does not introduce cess/TDS line calculations. The e-way-bill auto-generate preference does not replace the explicit generation workflow described below.
 
 SMTP passwords, Razorpay secrets, IRP passwords, and webhook secrets saved through Settings use encrypted database fields. Secret inputs are write-only: saved values are not sent back to the browser, and submitting a blank secret preserves the stored value. Environment-supplied credentials and deployment encryption keys are described in [Configuration](configuration.md).
@@ -100,7 +104,7 @@ IP allowlists, idle timeout, mandatory two-factor enforcement, and one device at
 
 Each business charges either **India GST** (the default, and the behaviour described throughout this guide) or **VAT**, for businesses in the UAE and other Gulf states, the UK, and the EU. An owner picks the regime in Settings → Tax.
 
-Choosing VAT asks for the business's VAT country and VAT number (a UAE TRN is 15 digits, a UK number is `GB` and 9 or 12 digits, an EU number starts with its country code). The first save adds that country's usual rates, for example Standard 5%, Zero-rated, Exempt, and Reverse charge for the UAE, or 20%, 5%, zero-rated and exempt for the UK. For European Union member states, starter rates are managed in a dedicated data module (`QuantumBilling.Tax.EURates`) with verified provenance traceable to the European Commission Taxes in Europe Database (TEDB), covering standard, reduced, and super-reduced rates across all member states along with shared EU zero-rated, exempt, and intra-EU reverse charge rules. After that the owner adds, edits, archives, restores, and picks the default rate in the rates table. A rate has a name, a category (standard, reduced, zero-rated, exempt, reverse charge, or out of scope), a percentage with up to two decimals, and an optional note. Zero-rated, exempt, reverse-charge and out-of-scope rates always charge 0%. Every change to a rate, including the presets added on the first save, is written to the audit trail.
+Choosing VAT asks for the business's VAT country and VAT number (a UAE TRN is 15 digits, a Saudi VAT number is 15 digits that start and end with 3, a UK number is `GB` and 9 or 12 digits, an EU number starts with its country code). The first save adds that country's usual rates, for example Standard 5%, Zero-rated, Exempt, and Reverse charge for the UAE, or 20%, 5%, zero-rated and exempt for the UK. For European Union member states, starter rates are managed in a dedicated data module (`QuantumBilling.Tax.EURates`) with verified provenance traceable to the European Commission Taxes in Europe Database (TEDB), covering standard, reduced, and super-reduced rates across all member states along with shared EU zero-rated, exempt, and intra-EU reverse charge rules. After that the owner adds, edits, archives, restores, and picks the default rate in the rates table. A rate has a name, a category (standard, reduced, zero-rated, exempt, reverse charge, or out of scope), a percentage with up to two decimals, and an optional note. Zero-rated, exempt, reverse-charge and out-of-scope rates always charge 0%. Every change to a rate, including the presets added on the first save, is written to the audit trail.
 
 Two VAT settings change the arithmetic:
 
@@ -111,7 +115,21 @@ Every invoice keeps the regime, rounding, and inclusive-pricing settings it was 
 
 Under VAT, the India GST features are hidden from the menus and refused if reached directly: IRP e-invoice registration and the e-invoice XML, e-way bills and their settings, the GSTR-1 export, the HSN finder, and the GST filing calendar. The compliance page stays, with the business's own tasks. A GST business sees no change.
 
-The business currency (Settings → General) can be INR, AED, SAR, QAR, GBP, EUR, or USD. New invoices take that currency, and amounts and the amount in words print in it, for example "Dirhams … and Fils … Only". INR uses Indian digit grouping (1,50,000); the others use Western grouping (150,000).
+The business currency (Settings → General) can be INR, AED, SAR, QAR, KWD, BHD, OMR, GBP, EUR, or USD. New invoices and quotations take that currency, and amounts and the amount in words print in it, for example "Dirhams … and Fils … Only". INR uses Indian digit grouping (1,50,000); the others use Western grouping (150,000).
+
+KWD, BHD and OMR have three decimals (1 dinar or rial = 1000 fils or baisa), so their amounts print as 12.345 and their forms accept three decimal places. They need the VAT tax regime: a GST business can't pick them, and the regime can't be switched to GST while the business bills in one. A saved invoice or quotation keeps its currency. Once the business has clients, documents or a default amount on a money custom field, its currency can only change to one with the same number of decimals, because client balances, credit limits, money custom fields and their defaults are stored in the business currency and would otherwise be misread by a factor of ten.
+
+#### Saudi Arabia: ZATCA Phase 1
+
+A business on VAT with Saudi Arabia as its VAT country, billing in SAR, issues invoices that follow ZATCA's Phase 1 ("generation") rules. Nothing has to be switched on: every invoice, credit note and debit note it raises prints, on the PDF, the print page, the public page and the invoice page:
+
+- **The title in English and Arabic.** An invoice whose client has a VAT number is a standard tax invoice, "Tax Invoice / فاتورة ضريبية". One whose client has none is a simplified tax invoice, "Simplified Tax Invoice / فاتورة ضريبية مبسطة". Notes read "Credit Note / إشعار دائن" and "Debit Note / إشعار مدين", with "Simplified" when the client has no VAT number.
+- **A QR code**, after the totals, holding the five Phase 1 fields as Base64 of a TLV: the seller's name, the seller's VAT number, the time of issue, the total with VAT, and the VAT. ZATCA's VAT app and any QR reader can read it.
+- **Arabic beside the English.** The seller's Arabic name and address print under the English ones, and the design's default labels (Bill To, Invoice Date, Qty, Grand Total and so on) print with their Arabic. A standard invoice also prints the client's address and VAT number, and the VAT amount and total with VAT on each line.
+
+Settings → General then shows **Company Name (Arabic)** and **Address (Arabic)**. The Arabic name is also the seller name in the QR code; left blank, the English name is used. It can be at most 255 bytes, about 127 Arabic letters, because each QR field has a one-byte length. The same form asks for a five-digit Saudi postal code in place of the Indian PIN, and the time zone list has Asia/Riyadh.
+
+Each invoice keeps the Arabic name, address and VAT country it was raised with, so changing Settings later does not change an issued invoice's QR code or Arabic text. The QR time of issue is the invoice date at the time of day the invoice was created, as the clock read in Riyadh, and is the same on every copy. The time is in the QR code only; the document prints the date. Saudi invoices in a currency other than SAR, and quotations, print without the QR code.
 
 ### Custom fields
 
@@ -156,11 +174,15 @@ Changing a client later does not automatically rewrite the customer details copi
 
 The invoice editor at `/invoices/new` accepts the client, document date, due date/payment terms, place of supply, invoice type, line items, remarks, terms, and design. Invoice types offered by the model are Tax Invoice, Bill of Supply, Export Invoice, Credit Note, and Debit Note. Offering a document type does not imply that every downstream integration accepts it.
 
-Each item contains a description, optional HSN/SAC code, quantity, unit, rate, GST percentage, and display order. Supported units are Nos, Kg, Ltr, Mtr, Box, Set, Pcs, and Hrs. Quantities must be positive and can have up to three decimal places. A rate can contain two decimal places and must be non-negative. The line GST choices currently come from the compiled list `0`, `5`, `18`, and `40`.
+Each item contains a description, optional HSN/SAC code, quantity, unit, rate, GST percentage, and display order. Supported units are Nos, Kg, Ltr, Mtr, Box, Set, Pcs, and Hrs. Quantities must be positive and can have up to three decimal places. A rate can have as many decimal places as the invoice currency (two, or three for KWD, BHD and OMR) and must be non-negative. The line GST choices currently come from the compiled list `0`, `5`, `18`, and `40`.
+
+**HSN/SAC suggestions (GST only).** As a line's description is typed, a small list under its HSN/SAC box suggests codes, best first, at most five. The business's own past lines come first (codes and rates it has already used on GST invoices and quotations not in the Bin, for descriptions sharing a whole word, singular or plural, most used first, marked "Used before"); then the built-in HSN finder list (marked "HSN finder"). Typing digits in the HSN/SAC box lists the finder's codes under that prefix instead. Each suggestion shows the code, HSN or SAC, its GST rate and a short description.
+
+Picking one fills that line's HSN/SAC and GST rate, and nothing else. A rate the form no longer offers (an old slab on a past invoice) is not copied; only the code is. If the line already has a code or a GST rate that didn't come from a suggestion (typed by hand, saved on the document or copied from a quotation), picking asks first. A new line still on the default 18% is filled without asking. A picked line shows a "Suggested" tag until its code or rate is edited, and a note ("Suggested HSN 9401 at 18% — please verify against your product classification.") for a few seconds, announced to screen readers. When nothing matches, the line stays empty, and "Find HSN/SAC" opens a search of the finder by item or code in place, with a link to the full HSN finder. Arrow keys in the line's description or HSN/SAC box, or in the search, move through the list, Enter picks, and Escape closes it. Enter in the search box moves to the first result; it never saves the document. Suggestions are off for a VAT business and VAT documents. The finder's list covers common items only; a code it does not have must be looked up and typed.
 
 At least one item, the invoice date, the place of supply, and the client name are required. A due date cannot precede the invoice date. Payment term presets include Due on Receipt and Net 7/15/30/45/60 Days, with a Custom option.
 
-On a VAT invoice each line picks one of the business's active VAT rates instead of a GST percentage, and a new line starts on the default rate. There is no place of supply, and a Reverse charge switch marks the whole invoice as reverse-charged. HSN/SAC stays optional. The line keeps a copy of its rate's name, category and percentage, so editing or archiving the rate later does not change the invoice.
+On a VAT invoice each line picks one of the business's active VAT rates instead of a GST percentage, and a new line starts on the default rate. There is no place of supply. Under either regime a Reverse charge switch marks the whole invoice as reverse-charged (see [Reverse charge under GST](#reverse-charge-under-gst)). HSN/SAC stays optional. The line keeps a copy of its rate's name, category and percentage, so editing or archiving the rate later does not change the invoice.
 
 ### Numbering and snapshots
 
@@ -174,16 +196,37 @@ The selected design's layout XML is also copied to the invoice. A Draft can refr
 
 ### Calculation rules
 
-Money is held as integer minor units of the invoice currency (paise for INR, fils for AED, pence for GBP), while the forms accept whole units with up to two decimals. A GST invoice is calculated in these steps:
+Money is held as integer minor units of the invoice currency (paise for INR, fils for AED and KWD, pence for GBP), while the forms accept whole units with up to the currency's decimals: two, or three for KWD, BHD and OMR. A GST invoice is calculated in these steps:
 
 1. Calculate each line as quantity × rate and round half-up to the nearest paisa.
-2. Calculate each line's GST at its own percentage, again rounding half-up to a paisa.
-3. Add line amounts to get taxable value and add line GST to get total GST.
-4. Compare company state with place of supply. Matching states split tax into CGST and SGST; otherwise the full tax is IGST. If the tax total contains an odd paisa, SGST receives the remaining paisa after integer division for CGST.
-5. Keep cess at zero in the current implementation.
-6. Round the payable total to the nearest whole rupee, half-up, and store the difference in `round_off`.
+2. Compare company state with place of supply. When they match, work out each line's CGST and SGST separately at half its GST percentage, each rounded half-up to a paisa, so the two are always equal. Otherwise the line's tax is IGST at its full percentage, rounded half-up to a paisa.
+3. Add line amounts to get taxable value, and add each tax head across the lines.
+4. Keep cess at zero in the current implementation.
+5. Round the payable total to the nearest whole rupee, half-up, and store the difference in `round_off`.
 
-For example, 2.5 units at ₹99.99 produce ₹249.98 before tax. At 18%, GST is ₹45.00. For a matching company state and place of supply, this becomes ₹22.50 CGST and ₹22.50 SGST. The pre-rounding amount is ₹294.98; `round_off` is ₹0.02 and the payable grand total is ₹295.00.
+For example, 2.5 units at ₹99.99 produce ₹249.98 before tax. For a matching company state and place of supply, 9% of that is ₹22.4982, so CGST and SGST are ₹22.50 each. The pre-rounding amount is ₹294.98; `round_off` is ₹0.02 and the payable grand total is ₹295.00.
+
+Because each half is rounded on its own, a line's tax within the state can differ by a paisa from the same line's IGST: ₹555.61 at 18% is ₹50.00 CGST + ₹50.00 SGST, but ₹100.01 IGST.
+
+An issued invoice keeps the totals it was saved with. Saving it again works them out afresh only when a line changes, or something the tax depends on: the tax regime, place of supply, company state, reverse charge, prices including tax, rounding to whole units, or currency. A Draft is worked out afresh on every save.
+
+Invoices saved before each half was rounded on its own halved the total tax instead, so a head can differ from its lines by up to a paisa a line. The e-invoice and GSTR-1 put that difference on the last line, so the lines add up to what the invoice records. A bigger difference is not rounding: GSTR-1 reports each line as it works out, and the e-invoice export and IRN request refuse the invoice and say so.
+
+### Reverse charge under GST
+
+Some supplies are taxed on the recipient rather than the supplier: the services notified under section 9(3) of the CGST Act (and section 5(3) of the IGST Act), such as legal services from an advocate, goods transport by a GTA, or sponsorship. The supplier issues the invoice, but the recipient pays the GST to the government. (Section 9(4), purchases from an unregistered supplier, is the recipient's self-invoice and is not something this app issues.)
+
+The Reverse charge switch on the invoice and quotation forms, and `reverse_charge` in the API, mark such a document. It follows the same design as a VAT reverse-charge invoice:
+
+1. The GST is worked out per line as usual, then moved out of what is charged: CGST, SGST, IGST and cess are 0 on the invoice, and the grand total is the taxable value plus the round-off to the rupee.
+2. The tax the recipient pays is kept in its own columns (`rc_cgst_amount`, `rc_sgst_amount`, `rc_igst_amount`, `rc_cess_amount`).
+3. The client must have a GSTIN: the tax moves to a registered buyer.
+4. The document, its PDF and the public page print the Rule 46(p) declaration "Tax payable on reverse charge basis: Yes" under the totals, with each head's rate and amount, for example "IGST @ 18% (payable by recipient) ₹18,000.00".
+5. Payment links and the UPI QR ask for the grand total, so the buyer is never charged the tax. Reports, the dashboard's tax figure and receivables count only the tax charged, so a reverse-charge invoice adds its taxable value and no output tax.
+6. GSTR-1 reports the invoice in B2B with `rchrg` "Y", its taxable value, the recipient's tax per rate and its invoice value (the grand total). The e-invoice sends `RegRev` "Y", reports the tax in the item and value details, and leaves it out of the item and invoice values, which the IRP allows on a reverse-charge invoice.
+7. A credit or debit note on such an invoice charges no tax either; it records its share of the recipient's tax (`rc_tax_amount`), worked out from its taxable value, and GSTR-1 reports that share with `rchrg` "Y".
+
+Until this was added, the switch was VAT-only and the API refused `reverse_charge` for GST; a crafted form submit could still set it, and GSTR-1 then flagged a tax-charged invoice as reverse charge. The flag now means the same thing in the totals, the document and every export.
 
 A VAT invoice is calculated differently:
 
@@ -266,7 +309,7 @@ Online payment is offered for INR invoices only. An invoice in another currency 
 
 Razorpay payment links request the full invoice amount with partial payments disabled. Credentials are read from the organization's saved settings first, then the environment. Development/test can allow simulated payment links; a simulated URL does not prove a payment can be collected. Production missing-key and request failures return an error instead of inventing a successful live link.
 
-Direct UPI QR codes use the configured business UPI VPA, payee name, invoice reference, and amount. Without a configured VPA, a payment QR is not drawn. A scanned QR by itself does not mark the invoice paid; the application needs a verified provider webhook or an explicit reconciliation operation.
+Direct UPI QR codes use the UPI VPA the invoice was issued with (see section 4), payee name, invoice reference, and amount. Without a configured VPA, a payment QR is not drawn. A scanned QR by itself does not mark the invoice paid; the application needs a verified provider webhook or an explicit reconciliation operation.
 
 The Razorpay webhook checks a signature over the raw request body, applies source rate limits, deduplicates provider events, and checks invoice currency/amount before marking an invoice Paid. Payment-link events also check the link identifier where one was issued. The amount check accepts a payment from the invoice total up to 5% over it, which covers a gateway fee the customer pays; anything outside that is rejected, audited and raised to the owner. It does not maintain a partial-payment balance or allocate an overpayment account. Configure a business callback at `/api/webhooks/razorpay/:slug`; the legacy `/api/webhooks/razorpay` path resolves business 1. This selects that business's webhook ledger and invoice numbering independently of browser sessions. Signature verification uses that business's own Razorpay webhook secret from Settings → Integrations, so one business cannot sign deliveries for another; business 1 alone falls back to the deployment's `RAZORPAY_WEBHOOK_SECRET` while it has none.
 
@@ -276,27 +319,40 @@ Successful reconciliation saves the payment reference, updates open screens, rec
 
 E-invoice registration is part of India GST. A VAT business has no e-invoice actions, and an invoice raised under VAT is refused even if the business later switches back to GST. The API answers `409 gst_only`.
 
+Only an invoice whose client has a GSTIN can be registered. A domestic B2C supply needs no IRN, so its invoice has no Generate IRN action, and the API, the XML download and the worker refuse it. Exports do need an IRN, but export e-invoicing (supply types EXPWP and EXPWOP, the `URP` buyer and export details) is not supported yet, so an export without a client GSTIN is refused with a message saying so. The API answers both with `409 einvoice_not_applicable`.
+
 Requesting an e-invoice queues an Oban job and immediately shows Pending E-Invoice. The worker is designed to validate the invoice and then request an IRN. Success stores the IRN, acknowledgement number/date, signed QR payload, and signed invoice data; failure records E-Invoice Failed and is eligible for worker retry. The job carries the invoice's business, so it reads that business's IRP credentials and updates the invoice in its own books.
 
 The IRP client defaults to sandbox mode (`IRP_SANDBOX=true`) and also simulates a response when required environment credentials are absent. Simulated IRNs and signed payload strings are local test artifacts. Each invoice records which mode produced its IRN (`irn_mode`): a demo IRN is shown in an amber "Demo IRN – not registered with the IRP" panel instead of the verified one, its QR is captioned as not verifiable, and the GSTR-1 export leaves it out. The live client uses environment credentials; saving IRP-related settings alone does not fully configure that live path.
 
-The XML download is a separate operation. It exports invoice data using e-invoice vocabulary after validation; it does not issue an IRN, sign a QR code, or change the invoice status. Its validation can reject an invoice accepted by the ordinary editor, including unsupported document types or missing required seller, buyer, or item details.
+The XML download is a separate operation. It exports invoice data using e-invoice vocabulary after validation; it does not issue an IRN, sign a QR code, or change the invoice status. Its validation can reject an invoice accepted by the ordinary editor, including unsupported document types, missing required seller, buyer, or item details, or line tax that does not add up to the invoice's CGST, SGST and IGST.
 
 ## 9. Goods movement and e-way bills
 
 E-way bills are part of India GST. Under VAT the E-Way Bills page, its settings, its export, and the invoice's "Generate e-way bill" action are hidden and refused. Bills issued before a switch to VAT can still be printed.
 
-An e-way bill belongs to an invoice. A bill records its number, issue date, validity end, status, distance, transport mode, vehicle, transporter details, cancellation information, and Part-B vehicle history.
+An e-way bill belongs to an invoice. A bill records its number, issue date, validity end, status, distance, transport mode, vehicle or transport document, transporter details, cancellation information, Part-B vehicle history, and validity extensions.
 
 The normal workflow is:
 
 1. Select an existing eligible invoice or generate a bill from its detail page.
 2. Supply transport and consignment details.
 3. Request the bill number, save the returned/local test details, and review the document.
-4. If the vehicle changes, record a Part-B update with the new vehicle, place, mode, and reason.
-5. Cancel a bill through the cancellation action when required, with a reason.
+4. If the vehicle changes, record a Part-B update with the new vehicle (or, for Rail, Air and Ship, transport document), place, mode, and reason.
+5. If the goods will not arrive before the bill expires, extend its validity (Rule 138(10)).
+6. Cancel a bill through the cancellation action when required, with a reason.
 
-The application prevents a second kept, non-cancelled bill against the same invoice. Cancelled invoices are refused. It derives Expired from the validity timestamp instead of requiring a daily status update. Part-B updates are refused for expired or cancelled bills; cancellation uses a 24-hour window implemented in code.
+**Transport modes.** Road needs a vehicle number in the `MH01AB1234` format. Rail, Air and Ship need the transport document instead: the railway receipt, airway bill or bill of lading number and date, sent to the portal as `transDocNo` and `transDocDate`. The vehicle number is optional for them. The same rule applies to a Part-B update and to an extension of moving goods.
+
+**Validity, in Indian time.** Validity is one day per 200 km or part of one, ending at 23:59:59 IST on the last day; the day of generation is counted on the Indian date. IST is a fixed UTC+05:30. `valid_until` is stored in UTC and shown in IST on the EWB-01, the "generated" email, the CSV export, the API and the extension form. `ewb_date` is the Indian date. A live bill keeps the validity and date the portal returns; only a demo bill has them worked out by the application. Bills raised before this change had their validity counted from the UTC date and stored as 23:59:59, meaning the end of that day in India; the migration moves them 5 hours 30 minutes earlier so they end at 23:59:59 IST, and sets their `ewb_date` to the Indian date they were raised on.
+
+A restore from a backup older than 3.4 also converts e-way bill expiry from IST to UTC.
+
+**One live bill per invoice.** A bill is live when it is stored as Active, is not in the Bin, and its validity has not passed. The invoice page, the new-bill page, the list of invoices awaiting a bill, and invoice cancellation all use this meaning. A bill past its validity reads as Expired straight away, so the invoice can get a new bill and can be cancelled, but it stays stored as Active so that it can still be extended. When a new bill replaces it, it is stored as Expired in the same transaction as the new bill. If the portal refuses a second bill on the same document number (NIC error 604), its message is shown and nothing changes; extending the existing bill is then the way to keep the goods covered. Part-B updates are refused for expired or cancelled bills; cancellation uses a 24-hour window implemented in code.
+
+**Extending validity.** Rule 138(10) allows an extension from eight hours before to eight hours after a bill expires, when the goods have not reached their destination. The Extend action on the E-Way Bills list is offered only within that window, including on a bill that already reads as Expired, and never on a cancelled bill or one a newer bill has replaced. It asks for the reason (natural calamity, law and order, transshipment, accident, or other), remarks, the goods' current place, state and PIN code, the remaining distance, and whether the consignment is in movement (with the vehicle or transport document) or in transit (waiting on the road, in a warehouse or elsewhere, with its address). The request follows the portal's `EXTENDVALIDITY` API. Each extension is kept as its own row in the bill's history, the bill moves to the new validity, and an audit entry is written. A demo bill is extended locally, with the new validity worked out from the remaining distance.
+
+Extensions are unavailable once the associated invoice is cancelled.
 
 The organization threshold controls the dashboard count of invoices above that value without a live bill. It does not hide lower-value invoices from the generation picker, and does not prove the selected consignment legally requires a bill.
 
@@ -375,7 +431,7 @@ Marking a return filed is a record kept in this application, not a check against
 
 Owners and staff can add their own tasks and reminders to the page. These are stored, can be edited, completed and deleted, and post one notification when their reminder falls due, whatever the filing-reminder setting says. Calculated GST obligations cannot be edited or deleted; marking them filed is the only change they take.
 
-Owners can send tasks and deadlines to Google Calendar or a CalDAV server, or publish a private feed URL that any calendar app can subscribe to. This is one way: changes made in the calendar do not come back, and disconnecting leaves events already sent in place. The feed URL works without signing in, so treat it like a password and regenerate it if it leaks.
+Owners can send tasks and deadlines to Google Calendar or a CalDAV server, or publish a private feed URL that any calendar app can subscribe to. This is one way: changes made in the calendar do not come back, and disconnecting leaves events already sent in place. Removing or demoting the owner who connected Google Calendar or CalDAV disconnects their calendar from that business, and Google is asked to revoke the access it granted. A sync already running stops before its next request to the calendar. The feed URL works without signing in, so treat it like a password and regenerate it if it leaks. If the owner who created the feed URL is removed or demoted, the link keeps working but Settings › Integrations asks the remaining owners to create a new one.
 
 The HSN finder is for India GST rates and is hidden for a VAT business. It searches a compiled, curated set of goods/service codes by keyword or code prefix and displays its stored rates, category, effective date, and source label. It is not a live government master lookup, and a missing result does not establish that a code does not exist. Application format validation and reference data should be reviewed against the requirements applicable to the actual transaction.
 
@@ -383,7 +439,7 @@ The HSN finder is for India GST rates and is hidden for a VAT business. It searc
 
 Settings → Customization lists invoice designs and supports creating/duplicating, choosing a default, editing, archiving, and restoring templates. The design editor stores layout XML, including document blocks and page/text choices. Company-logo upload is handled separately from template layout storage.
 
-**New design** opens a gallery of starting points: Blank, Classic, Modern, Minimal, Compact and Letterhead. Besides the standard blocks, a design can hold repeatable custom-text and spacer blocks, a Payment details block (UPI ID, an optional UPI QR code carrying the amount and invoice number, and the bank details from Settings → Invoice), an image block for a stamp or seal, and a Custom fields block that prints the invoice fields marked "Printable on invoices". Printable invoice-line fields appear as extra item-table columns when a line holds a value. On a VAT invoice the document prints "VAT No. / TRN" in place of GSTIN, the VAT rate on each line, and VAT in place of the CGST/SGST/IGST lines, with a VAT summary by rate when the invoice mixes rates. The Page panel adds a border (hairline or accent band), a watermark (the invoice status or custom text) and a letterhead background image with its fit, opacity, and top/bottom space so the printed text clears the letterhead's header and footer.
+**New design** opens a gallery of starting points: Blank, Classic, Modern, Minimal, Compact and Letterhead. Besides the standard blocks, a design can hold repeatable custom-text and spacer blocks, a Payment details block (UPI ID, an optional UPI QR code carrying the amount and invoice number, and the bank details from Settings → Invoice), an image block for a stamp or seal, and a Custom fields block that prints the invoice fields marked "Printable on invoices". Printable invoice-line fields appear as extra item-table columns when a line holds a value. On a VAT invoice the document prints "VAT No. / TRN" in place of GSTIN, the VAT rate on each line, and VAT in place of the CGST/SGST/IGST lines, with a VAT summary by rate when the invoice mixes rates. A Saudi invoice prints any design with what ZATCA requires added at print time, without changing the saved design: the bilingual title in place of the design's heading text, the seller block (and, on a standard invoice, the buyer block) with address and VAT number, the invoice number and date, Arabic beside each default label, and the QR code after the totals. Missing blocks are added full width below the heading, and the "Type" line is left out because the title says it. A label whose text the business has rewritten prints as written, with no Arabic, since the editor cannot know its translation. The design pad shows a note saying so; its canvas and the design thumbnails show the saved design. The Page panel adds a border (hairline or accent band), a watermark (the invoice status or custom text) and a letterhead background image with its fit, opacity, and top/bottom space so the printed text clears the letterhead's header and footer.
 
 **Import** accepts either a design file (`.xml`, up to 256 KB, as produced by each design's **Export** link) or an image of the business's own invoice or letterhead (PNG/JPEG). A design file is checked against the same block and option list as the editor; a file that is not a QuantumBilling design is refused. An image creates a new Letterhead design with that image as the background and opens it in the editor for adjustment. Images uploaded for designs belong to the business that uploaded them and are not served to, or importable by, other businesses.
 
@@ -407,9 +463,9 @@ The Bin at `/bin` brings together deleted invoices, quotations, clients, e-way b
 
 Restoration can fail when a business identity was reused: another client may now hold the same GSTIN, or an invoice may have acquired another live e-way bill. Permanent deletion is only offered for records already in the Bin. Purging an invoice cascades its related invoice items, notes, and e-way bills; referenced templates and clients linked to credit notes have additional restrictions.
 
-Backup export writes versioned JSON (version 3.3) containing organization data with the tax regime and quotation validity, custom field definitions, VAT rates, clients, templates, quotations/items, invoices/items (with the quotation each was converted from), e-way bills/Part-B history, recurring profiles, notes, compliance tasks, returns marked filed, and audit entries, with each record's custom field values. It retains Bin state and stored document values. Older backup files still restore; their records come back as GST with no custom field values, and a file from before 3.3 restores with no quotations. A restored quotation keeps its number, Bin state and client link, so a link already emailed keeps working. Restore replaces those business records in a transaction and resynchronizes identifiers; it is a replacement operation, not a merge or import of a few customers.
+Backup export writes versioned JSON (version 3.4) containing organization data with the tax regime and quotation validity, custom field definitions, VAT rates, clients, templates, quotations/items, invoices/items (with the quotation each was converted from), e-way bills with their Part-B history and validity extensions, recurring profiles, notes, compliance tasks, returns marked filed, and audit entries, with each record's custom field values. It retains Bin state and stored document values. Older backup files still restore; their records come back as GST with no custom field values, and a file from before 3.3 restores with no quotations. A restored quotation keeps its number, Bin state and client link, so a link already emailed keeps working. A restored invoice keeps its creation time, which a Saudi invoice's QR code carries. A file from before Saudi QR support gives its VAT invoices the business's VAT country, as the upgrade did. Restore replaces those business records in a transaction and resynchronizes identifiers; it is a replacement operation, not a merge or import of a few customers.
 
-Credential values are omitted from the backup file. Accounts, authentication sessions, and two-factor enrollment are not exported/restored. Notifications, mail/webhook ledgers, Oban jobs, and logo file bytes are also outside the business JSON. Preserve the deployment database and upload storage separately when a complete installation recovery is required. Reconfigure credentials and verify logo availability after moving data to a new environment.
+Credential values are omitted from the backup file. Accounts, authentication sessions, and two-factor enrollment are not exported/restored. Notifications, mail/webhook ledgers, Oban jobs, and logo file bytes are also outside the business JSON. Preserve the deployment database and upload storage separately when a complete installation recovery is required. Restoring a backup into a different business copies the images it names under that business, so deleting them in the original business does not break the restored one; an image file already gone is left as a broken path. Images no business uses are deleted weekly, so an old backup can name images that no longer exist. Reconfigure credentials and verify logo availability after moving data to a new environment.
 
 The backup download route requires an owner. The current restore handler is on the authenticated Settings page and has not been given the same explicit owner check; do not describe restoration as consistently owner-only until that is addressed in application code. Restore's raw SQL qualifies the current business schema when resynchronizing identifiers.
 
@@ -434,7 +490,8 @@ The main boundaries to account for during acceptance testing are:
 - Demo IRNs and e-way bills are generated locally and are not filed. They are labelled as demo wherever they appear; Settings → Integrations shows the current mode of each portal.
 - Compliance dates and HSN rates are static application rules, returns are marked filed by hand rather than read from the GST portal, and exports are files rather than submission workflows.
 - Cess/TDS, complete multi-currency/export accounting, purchase ITC, bank reconciliation, inventory, and a general ledger are not implemented as complete business systems.
-- VAT covers invoicing, rates, credit notes and reports. There is no VAT return filing or e-invoicing for any VAT country, no currency conversion, and no three-decimal currencies (KWD, BHD, OMR).
+- VAT covers invoicing, rates, credit notes and reports. There is no VAT return filing, and no currency conversion. Saudi Arabia has ZATCA Phase 1 (the QR code and the Arabic invoice, see [Saudi Arabia: ZATCA Phase 1](#saudi-arabia-zatca-phase-1)); no other VAT country has e-invoicing.
+- ZATCA Phase 2 ("integration": UBL 2.1 XML, the cryptographic stamp, the invoice hash chain, and clearance or reporting through ZATCA's Fatoora platform) is not implemented. Neither are the QR code on a Saudi invoice billed in a currency other than SAR, a document for the credit notes created through the API (which have none in any regime), or a printed reference to the original invoice and the reason on a Saudi credit or debit note. An Arabic speaker and the business's tax adviser should check the Arabic labels and the fields printed against ZATCA's guidelines before relying on them. KWD, BHD and OMR work only under VAT, so a business in Kuwait, which has no VAT, can't be set up yet, and there are no three-decimal GST export invoices.
 - Custom fields extend the six existing record types. There are no custom record types, no field that links to another record, and no custom fields in webhook payloads or on credit notes and e-way bills in the API.
 - Quotations can't be converted, edited or deleted through the API; it lists, reads, creates, emails, accepts and declines them. Their client links have no expiry of their own beyond Valid Until.
 - Recurring profiles substitute a fixed default line for absent/invalid items; profiles need explicit review before use with real customers.

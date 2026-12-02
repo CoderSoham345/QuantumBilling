@@ -28,7 +28,10 @@ defmodule QuantumBilling.Payments.QRCode do
   def upi_uri(%Invoice{currency: currency}, _organization) when currency not in [nil, "INR"],
     do: {:error, :unsupported_currency}
 
+  # The UPI ID the invoice was issued with, not today's: see Organization.with_payee/2.
   def upi_uri(%Invoice{} = invoice, %Organization{} = organization) do
+    organization = Organization.with_payee(organization, invoice)
+
     case payee_vpa(organization) do
       nil ->
         {:error, :no_upi_id}

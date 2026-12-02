@@ -11,6 +11,7 @@ defmodule QuantumBilling.Accounts do
   alias QuantumBilling.Accounts.{Invitation, SignInRequest, User, UserToken, UserNotifier}
   alias QuantumBilling.Businesses
   alias QuantumBilling.Businesses.{Business, Membership}
+  alias QuantumBilling.Calendars
 
   @doc "Gets a user by email."
   def get_user_by_email(email) when is_binary(email) do
@@ -47,7 +48,7 @@ defmodule QuantumBilling.Accounts do
     |> Repo.insert()
   end
 
-  @doc "Registers a user with a username, email and password. The account starts unconfirmed."
+  @doc "Registers a user with a username, email and password. See `register_user_with_password/2`."
   def register_user_with_password(attrs) do
     register_user_with_password(attrs, nil)
   end
@@ -58,6 +59,10 @@ defmodule QuantumBilling.Accounts do
   Only two ways in: the first account on an empty install (it becomes the
   owner), or an invitation for that exact address. The invitation is claimed in
   the same transaction as the insert, so a token cannot be used twice.
+
+  The first account starts unconfirmed and is activated by its confirmation
+  email. An invited account starts confirmed: the invitation link already
+  proved the address.
   """
   def register_user_with_password(attrs, invitation_token) do
     if bootstrap?() do
@@ -100,7 +105,7 @@ defmodule QuantumBilling.Accounts do
         {0, _} -> {:error, :already_accepted}
       end
     end)
-    |> Ecto.Multi.insert(:user, User.registration_changeset(%User{}, attrs))
+    |> Ecto.Multi.insert(:user, invited_user_changeset(attrs, invitation))
     |> Ecto.Multi.run(:memberships, fn repo, %{user: user} ->
       {:ok, join_invited_businesses(repo, user, invitation)}
     end)
@@ -110,6 +115,20 @@ defmodule QuantumBilling.Accounts do
       {:error, :user, changeset, _changes} -> {:error, changeset}
       {:error, :claim, reason, _changes} -> {:error, invitation_error(attrs, reason)}
     end
+  end
+
+  # The invitation link was emailed to this address, so opening it proves the
+  # mailbox, as a password-reset link does: the account starts confirmed. That
+  # holds only for the address the invitation was sent to, so no other is let in.
+  defp invited_user_changeset(attrs, invitation) do
+    %User{}
+    |> User.registration_changeset(attrs)
+    |> Ecto.Changeset.validate_change(:email, fn :email, email ->
+      if String.downcase(String.trim(email)) == invitation.email,
+        do: [],
+        else: [email: "must be the address the invitation was sent to"]
+    end)
+    |> User.confirm_changeset()
   end
 
   # Claims every pending invitation for this address, across businesses.
@@ -233,25 +252,26 @@ il."
           Repo.rollback(:not_a_member)
 
         %Membership{role: ^role} = membership ->
-          membership
+          {membership, []}
 
         %Membership{role: "owner"} = membership ->
           if count_owners(business) <= 1 do
             Repo.rollback(:last_owner)
           else
             case change_role(membership, role) do
-              {:ok, updated} -> updated
+              {:ok, updated} -> {updated, Calendars.disconnect_member(business, user.id)}
               {:error, changeset} -> Repo.rollback(changeset)
             end
           end
 
         membership ->
           case change_role(membership, role) do
-            {:ok, updated} -> updated
+            {:ok, updated} -> {updated, []}
             {:error, changeset} -> Repo.rollback(changeset)
           end
       end
     end)
+    |> revoke_calendar_grants()
   end
 
   defp change_role(membership, role) do
@@ -275,24 +295,27 @@ il."
         nil ->
           Repo.rollback(:not_a_member)
 
-        %Membership{role: "owner"} = membership ->
-          if count_owners(business) <= 1 do
+        membership ->
+          if membership.role == "owner" and count_owners(business) <= 1 do
             Repo.rollback(:last_owner)
-          else
-            case Repo.delete(membership) do
-              {:ok, deleted} -> deleted
-              {:error, changeset} -> Repo.rollback(changeset)
-            end
           end
 
-        membership ->
           case Repo.delete(membership) do
-            {:ok, deleted} -> deleted
+            {:ok, deleted} -> {deleted, Calendars.disconnect_member(business, user.id)}
             {:error, changeset} -> Repo.rollback(changeset)
           end
       end
     end)
+    |> revoke_calendar_grants()
   end
+
+  # Google is told only after the membership change has committed.
+  defp revoke_calendar_grants({:ok, {membership, grants}}) do
+    Calendars.revoke_grants(grants)
+    {:ok, membership}
+  end
+
+  defp revoke_calendar_grants(error), do: error
 
   @doc "`business`'s pending and recent invitations, newest first."
   def list_invitations(%Business{id: business_id}) do
