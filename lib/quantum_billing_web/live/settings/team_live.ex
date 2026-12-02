@@ -56,28 +56,6 @@ defmodule QuantumBillingWeb.SettingsLive.Team do
          |> assign(:invite_email, "")
          |> load_team()}
 
-
-      {:ok, {:added, membership}} ->
-        Audit.log_event(:member_invited, "User", membership.user.id,
-          label: membership.user.email,
-          details: %{"email" => membership.user.email, "role" => role, "existing_account" => true}
-        )
-
-        QuantumBilling.SecurityAlerts.admin_event(
-          business,
-          inviter,
-          "gave the existing account #{email} access as #{role}"
-        )
-
-        {:noreply,
-         socket
-         |> put_flash(
-           :info,
-           "#{membership.user.email} already had an account and is now on the team."
-         )
-         |> assign(:invite_email, "")
-         |> load_team()}
-
       {:error, :already_member} ->
         {:noreply, put_flash(socket, :error, "That person is already on the team.")}
 
@@ -244,7 +222,7 @@ defmodule QuantumBillingWeb.SettingsLive.Team do
             <option value="owner">Owner</option>
           </select>
 
-          <button type="submit" phx-disable-with="Sendingâ€¦" class={action_button_class()}>
+          <button type="submit" phx-disable-with="Sending..." class={action_button_class()}>
             <.icon name="hero-paper-airplane" class="size-4" /> Send invitation
           </button>
         </form>
