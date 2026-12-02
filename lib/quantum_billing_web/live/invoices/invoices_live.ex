@@ -376,7 +376,7 @@ defmodule QuantumBillingWeb.InvoicesLive do
                           tabindex="0"
                           class="dropdown-content menu z-10 mt-1 w-48 rounded-box border border-base-300 bg-base-100 p-1.5 text-sm shadow-lg"
                         >
-                          <li>
+                          <li :if={QuantumBilling.Invoices.Invoice.editable?(row)}>
                             <.link navigate={~p"/invoices/#{row.id}/edit"}>
                               <.icon name="hero-pencil-square" class="size-4" /> Edit
                             </.link>

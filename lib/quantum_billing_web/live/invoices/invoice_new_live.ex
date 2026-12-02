@@ -154,16 +154,23 @@ defmodule QuantumBillingWeb.InvoiceNewLive do
          |> push_navigate(to: ~p"/invoices")}
 
       invoice ->
-        client = invoice.client_id && Clients.get_client(invoice.client_id)
+        if Invoice.editable?(invoice) do
+          client = invoice.client_id && Clients.get_client(invoice.client_id)
 
-        {:ok,
-         socket
-         |> assign(:page_title, "Edit #{invoice.invoice_number}")
-         |> assign(:invoice, invoice)
-         |> assign(:currency, invoice.currency || QuantumBilling.Currency.default())
-         |> DocumentForm.init_client_picker(invoice.client_id, client)
-         |> assign_tax(Invoice.vat?(invoice))
-         |> assign_form(Invoices.change_invoice(invoice, missing_tax_ids(invoice, client)))}
+          {:ok,
+           socket
+           |> assign(:page_title, "Edit #{invoice.invoice_number}")
+           |> assign(:invoice, invoice)
+           |> assign(:currency, invoice.currency || QuantumBilling.Currency.default())
+           |> DocumentForm.init_client_picker(invoice.client_id, client)
+           |> assign_tax(Invoice.vat?(invoice))
+           |> assign_form(Invoices.change_invoice(invoice, missing_tax_ids(invoice, client)))}
+        else
+          {:ok,
+           socket
+           |> put_flash(:error, "This invoice is locked and cannot be edited.")
+           |> push_navigate(to: ~p"/invoices/#{invoice}")}
+        end
     end
   end
 

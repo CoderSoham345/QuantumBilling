@@ -297,6 +297,16 @@ defmodule QuantumBilling.Invoices.Invoice do
   @doc "Whether the invoice (or its changeset) is under VAT."
   def vat?(%Ecto.Changeset{} = changeset), do: get_field(changeset, :tax_regime) == "vat"
   def vat?(%__MODULE__{tax_regime: regime}), do: regime == "vat"
+
+  @doc \"\"\"
+  Whether the invoice can still be edited in place.
+
+  Draft and Sent invoices without an IRN are editable. Paid, Cancelled,
+  Pending E-Invoice, and IRN-registered invoices are locked.
+  \"\"\"
+  def editable?(%__MODULE__{status: status, irn: irn}) do
+    status in ["Draft", "Sent"] and irn in [nil, ""]
+  end
   def vat?(_invoice), do: false
 
   defp item_attrs(attrs) when is_map(attrs) do

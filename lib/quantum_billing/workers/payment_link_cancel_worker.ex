@@ -29,6 +29,17 @@ defmodule QuantumBilling.Workers.PaymentLinkCancelWorker do
   end
 
   @impl QuantumBilling.Worker
+  def process(%Oban.Job{args: %{"invoice_id" => invoice_id, "payment_link_id" => link_id}} = job)
+      when is_binary(link_id) and link_id != "" do
+    case Repo.get(Invoice, invoice_id) do
+      %Invoice{} = invoice ->
+        cancel(invoice, link_id, job)
+
+      nil ->
+        :discard
+    end
+  end
+
   def process(%Oban.Job{args: %{"invoice_id" => invoice_id}} = job) do
     case Repo.get(Invoice, invoice_id) do
       %Invoice{status: "Cancelled", razorpay_payment_link_id: link_id} = invoice
@@ -46,7 +57,7 @@ defmodule QuantumBilling.Workers.PaymentLinkCancelWorker do
     case RazorpayClient.cancel_payment_link(link_id) do
       :ok ->
         {:ok, updated} =
-          invoice |> Ecto.Changeset.change(razorpay_payment_url: nil) |> Repo.update()
+          if(is_nil(invoice.razorpay_payment_url), do: {:ok, invoice}, else: invoice |> Ecto.Changeset.change(razorpay_payment_url: nil) |> Repo.update())
 
         Audit.log_event(:payment_link_cancelled, "Invoice", updated.id,
           details: %{"number" => updated.invoice_number, "payment_link_id" => link_id}

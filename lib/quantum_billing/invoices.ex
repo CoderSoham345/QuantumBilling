@@ -636,26 +636,64 @@ defmodule QuantumBilling.Invoices do
   only while the invoice is a draft.
   """
   def update_invoice(%Invoice{} = invoice, attrs) do
-    changeset =
-      invoice
-      |> Repo.preload(:items)
-      |> Invoice.changeset(
-        drop_layout_unless_draft(attrs, invoice),
-        refresh_layout(attrs, invoice)
-      )
+    if Invoice.editable?(invoice) do
+      old_link_id = invoice.razorpay_payment_link_id
+      had_link? = is_binary(old_link_id) and old_link_id != ""
 
-    changeset
-    |> Repo.update()
-    |> case do
-      {:ok, invoice} ->
-        broadcast_change(invoice, :invoice_changed)
-        Webhooks.publish("invoice.updated", invoice.id)
-        audit_update(changeset, invoice)
-        {:ok, Repo.preload(invoice, :items, force: true)}
+      changeset =
+        invoice
+        |> Repo.preload(:items)
+        |> Invoice.changeset(
+          drop_layout_unless_draft(attrs, invoice),
+          refresh_layout(attrs, invoice)
+        )
+        |> maybe_clear_payment_link(had_link?)
 
-      {:error, changeset} ->
-        {:error, changeset}
+      changeset
+      |> Repo.update()
+      |> case do
+        {:ok, updated} ->
+          if payment_link_invalidated?(changeset, had_link?) do
+            enqueue_payment_link_cancel(updated.id, old_link_id)
+          end
+
+          broadcast_change(updated, :invoice_changed)
+          Webhooks.publish("invoice.updated", updated.id)
+          audit_update(changeset, updated)
+          {:ok, Repo.preload(updated, :items, force: true)}
+
+        {:error, changeset} ->
+          {:error, changeset}
+      end
+    else
+      {:error, :locked}
     end
+  end
+
+  defp amount_or_currency_changed?(changeset) do
+    Ecto.Changeset.get_change(changeset, :grand_total) != nil or
+      Ecto.Changeset.get_change(changeset, :currency) != nil
+  end
+
+  defp payment_link_invalidated?(changeset, had_link?) do
+    had_link? and amount_or_currency_changed?(changeset)
+  end
+
+  defp maybe_clear_payment_link(changeset, had_link?) do
+    if payment_link_invalidated?(changeset, had_link?) do
+      Ecto.Changeset.change(changeset,
+        razorpay_payment_link_id: nil,
+        razorpay_payment_url: nil
+      )
+    else
+      changeset
+    end
+  end
+
+  defp enqueue_payment_link_cancel(invoice_id, link_id) do
+    %{invoice_id: invoice_id, payment_link_id: link_id}
+    |> QuantumBilling.Workers.PaymentLinkCancelWorker.new()
+    |> Oban.insert()
   end
 
   # The template's layout refreshes on every draft save, so alone it is not an edit.
