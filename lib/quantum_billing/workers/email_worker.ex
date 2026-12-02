@@ -7,6 +7,8 @@ defmodule QuantumBilling.Workers.EmailWorker do
   """
   use QuantumBilling.Worker, queue: :mailers, max_attempts: 5
 
+  # Supports both ledger delivery jobs and Oban reset-password email jobs.
+
   require Logger
 
   alias QuantumBilling.Accounts
