@@ -56,7 +56,6 @@ defmodule QuantumBillingWeb.SettingsLive.Team do
          |> assign(:invite_email, "")
          |> load_team()}
 
- fix/existing-user-invitation-flow
 
       {:ok, {:added, membership}} ->
         Audit.log_event(:member_invited, "User", membership.user.id,
@@ -82,7 +81,6 @@ defmodule QuantumBillingWeb.SettingsLive.Team do
       {:error, :already_member} ->
         {:noreply, put_flash(socket, :error, "That person is already on the team.")}
 
- main
       {:error, :invalid_email} ->
         {:noreply, put_flash(socket, :error, "Enter an email address to invite.")}
 
@@ -246,7 +244,7 @@ defmodule QuantumBillingWeb.SettingsLive.Team do
             <option value="owner">Owner</option>
           </select>
 
-          <button type="submit" phx-disable-with="Sending…" class={action_button_class()}>
+          <button type="submit" phx-disable-with="Sendingâ€¦" class={action_button_class()}>
             <.icon name="hero-paper-airplane" class="size-4" /> Send invitation
           </button>
         </form>
