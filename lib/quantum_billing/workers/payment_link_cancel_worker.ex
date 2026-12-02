@@ -31,8 +31,9 @@ defmodule QuantumBilling.Workers.PaymentLinkCancelWorker do
   @impl QuantumBilling.Worker
   def process(%Oban.Job{args: %{"invoice_id" => invoice_id}} = job) do
     case Repo.get(Invoice, invoice_id) do
-      %Invoice{status: "Cancelled", razorpay_payment_link_id: link_id} = invoice
-      when is_binary(link_id) and link_id != "" ->
+      %Invoice{razorpay_payment_link_id: link_id} = invoice
+      when is_binary(link_id) and link_id != "" and
+             (invoice.status == "Cancelled" or not is_nil(invoice.deleted_at)) ->
         cancel(invoice, link_id, job)
 
       _gone_or_nothing_to_cancel ->

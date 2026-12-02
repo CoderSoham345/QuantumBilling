@@ -937,11 +937,15 @@ defmodule QuantumBilling.Invoices do
   def purge_invoice(%Invoice{deleted_at: nil}, _opts), do: {:error, :not_in_bin}
 
   def purge_invoice(%Invoice{} = invoice, opts) do
-    invoice
-    |> Repo.delete()
-    |> announce(:purge_invoice, opts)
-  end
-
+    cond do
+      invoice.status == "Paid" -> {:error, :locked}
+      is_binary(invoice.irn) and invoice.irn != "" -> {:error, :locked}
+      true ->
+        invoice
+        |> Repo.delete()
+        |> announce(:purge_invoice, opts)
+      end
+    end
   defp announce({:ok, invoice} = result, action, opts) do
     Audit.log_event(action, "Invoice", invoice.id,
       user_id: Keyword.get(opts, :user_id),
