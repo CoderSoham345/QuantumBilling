@@ -149,6 +149,28 @@ defmodule QuantumBilling.RecurringBillingTest do
       assert Recurring.get_profile!(profile.id).next_run_date == ~D[2026-03-27]
     end
 
+    test "rescheduling to the same clamped date moves the billing day to it" do
+      profile = profile_fixture(client_fixture(), %{next_run_date: ~D[2026-01-31]})
+      assert {:ok, _invoice} = Recurring.process_profile(profile, ~D[2026-01-31])
+      clamped = Recurring.get_profile!(profile.id)
+      assert %RecurringProfile{next_run_date: ~D[2026-02-28], billing_day: 31} = clamped
+
+      assert {:ok, %RecurringProfile{next_run_date: ~D[2026-02-28], billing_day: 28} = moved} =
+               Recurring.reschedule(clamped, "2026-02-28")
+
+      assert {:ok, _invoice} = Recurring.process_profile(moved, ~D[2026-02-28])
+      assert Recurring.get_profile!(profile.id).next_run_date == ~D[2026-03-28]
+    end
+
+    test "rescheduling refuses a missing date and changes nothing" do
+      profile = profile_fixture(client_fixture(), %{next_run_date: ~D[2026-01-31]})
+
+      assert {:error, %Ecto.Changeset{}} = Recurring.reschedule(profile, "")
+
+      assert %RecurringProfile{next_run_date: ~D[2026-01-31], billing_day: 31} =
+               Recurring.get_profile!(profile.id)
+    end
+
     test "a stale run cannot bill the same cycle again when the next run is also due" do
       profile = profile_fixture(client_fixture(), %{next_run_date: ~D[2026-01-31]})
       today = ~D[2026-04-01]

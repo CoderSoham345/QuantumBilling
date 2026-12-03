@@ -139,6 +139,24 @@ defmodule QuantumBilling.Recurring do
   end
 
   @doc """
+  Sets a profile's next run date, and its billing day from that date.
+
+  The day is set even when the date is unchanged: saving the clamped
+  28 February of a profile billed on the 31st moves it to the 28th, as the
+  Change date dialog says.
+  """
+  def reschedule(%RecurringProfile{} = profile, next_run_date) do
+    changeset = RecurringProfile.reschedule_changeset(profile, next_run_date)
+    changes = Audit.changes(changeset)
+
+    changeset
+    |> Repo.update()
+    |> Audit.record(:recurring_profile_updated, "RecurringProfile", fn updated ->
+      if changes == %{}, do: :skip, else: [changes: changes] ++ audit_opts(updated)
+    end)
+  end
+
+  @doc """
   Moves a profile to the Bin. It stops billing; its schedule is kept.
 
   `opts` may carry `:user_id` for the audit entry.

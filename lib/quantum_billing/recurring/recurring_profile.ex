@@ -54,6 +54,25 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
     end
   end
 
+  @doc """
+  Changes only the next run date, and always takes the billing day from it,
+  even when the date itself is unchanged.
+  """
+  def reschedule_changeset(profile, next_run_date) do
+    changeset =
+      profile
+      |> cast(%{next_run_date: next_run_date}, [:next_run_date])
+      |> validate_required([:next_run_date])
+
+    case changeset do
+      %{valid?: true} ->
+        put_change(changeset, :billing_day, get_field(changeset, :next_run_date).day)
+
+      invalid ->
+        invalid
+    end
+  end
+
   @doc "Narrows `query` to profiles that are not in the Bin."
   def kept(query \\ __MODULE__) do
     from p in query, where: is_nil(p.deleted_at)

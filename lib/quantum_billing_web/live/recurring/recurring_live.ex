@@ -110,7 +110,7 @@ defmodule QuantumBillingWeb.RecurringLive do
       )
       when is_integer(id) do
     with %{} = profile <- Recurring.get_profile(id),
-         {:ok, _profile} <- Recurring.update_profile(profile, %{next_run_date: date}) do
+         {:ok, _profile} <- Recurring.reschedule(profile, date) do
       {:noreply,
        socket
        |> put_flash(:info, "Next run date updated.")
@@ -262,7 +262,7 @@ defmodule QuantumBillingWeb.RecurringLive do
                     phx-click={JS.push_focus() |> JS.push("edit_next_run")}
                     phx-value-id={p.id}
                     aria-label={"Change date for #{p.title}"}
-                    class="link link-hover text-xs"
+                    class="mt-0.5 rounded text-xs font-medium text-primary underline-offset-2 transition-colors hover:text-primary/80 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   >
                     Change date
                   </button>
@@ -358,11 +358,24 @@ defmodule QuantumBillingWeb.RecurringLive do
           >
             <.input field={@form[:next_run_date]} type="date" label="Next run date" required />
             <p class="text-xs text-base-content/70">
-              Changing the date sets the billing day for future runs. In shorter months, billing runs on the last day.
+              Saving sets the billing day for future runs to this date's day, even if the date is unchanged. In shorter months, billing runs on the last day.
             </p>
             <div class="flex justify-end gap-2 pt-4 border-t border-base-200">
-              <button type="button" phx-click="toggle_modal" class="btn btn-sm btn-ghost">Cancel</button>
-              <.button class="btn btn-sm btn-primary">Save date</.button>
+              <button
+                type="button"
+                id="recurring-schedule-cancel"
+                phx-click="toggle_modal"
+                class="inline-flex h-8 items-center rounded-lg px-3 text-sm font-medium text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                Cancel
+              </button>
+              <.button
+                id="recurring-schedule-save"
+                phx-disable-with="Saving…"
+                class="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-sm font-semibold text-primary-content shadow-sm transition hover:bg-primary/90 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60"
+              >
+                Save date
+              </.button>
             </div>
           </.form>
 
