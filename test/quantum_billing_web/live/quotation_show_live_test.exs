@@ -237,6 +237,14 @@ defmodule QuantumBillingWeb.QuotationShowLiveTest do
       assert view |> form("#invoice-form") |> render_submit() =~ "Save with changed total"
       assert Invoices.list_invoices() == []
 
+      # Keep editing closes the prompt but keeps both totals in view.
+      view |> element("#cancel-quotation-total") |> render_click()
+      refute has_element?(view, "#confirm-quotation-total")
+      assert has_element?(view, "#quotation-total-change", "100.55")
+      assert Invoices.list_invoices() == []
+
+      assert view |> form("#invoice-form") |> render_submit() =~ "Save with changed total"
+
       view |> form("#invoice-form", invoice: %{"remarks" => "Updated"}) |> render_change()
       refute has_element?(view, "#confirm-quotation-total")
 

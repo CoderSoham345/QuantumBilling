@@ -397,7 +397,7 @@ defmodule QuantumBillingWeb.InvoiceNewLive do
       <div
         :if={@from_quotation}
         id="from-quotation-banner"
-        class="mb-3 flex flex-wrap items-center gap-2 rounded-box border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs"
+        class="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs"
       >
         <.icon name="hero-clipboard-document-list" class="size-4 text-primary" />
         <span>
@@ -415,35 +415,47 @@ defmodule QuantumBillingWeb.InvoiceNewLive do
       <div
         :if={@conversion_totals}
         id="quotation-total-change"
-        class="mb-3 rounded-box border border-warning/45 bg-warning/10 px-4 py-3 text-sm"
+        class="mb-3 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 transition-colors dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
       >
-        <div aria-live="polite">
-          <p class="font-semibold">The invoice total differs from the accepted quotation.</p>
-          <p class="mt-1">
-            Accepted quotation:
-            <strong>{format_conversion_total(@conversion_totals.accepted)}</strong>
-            <span class="mx-1" aria-hidden="true">·</span>
-            Invoice total: <strong>{format_conversion_total(@conversion_totals.proposed)}</strong>
-          </p>
-          <p :if={@pending_quotation_save} class="mt-1">Confirm the new total to finish saving.</p>
-        </div>
-        <div :if={@pending_quotation_save} class="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            phx-click="cancel_quotation_confirmation"
-            class={secondary_button_class()}
-          >
-            Keep editing
-          </button>
-          <button
-            type="button"
-            id="confirm-quotation-total"
-            phx-click="confirm_quotation_total"
-            phx-disable-with="Saving…"
-            class={action_button_class()}
-          >
-            Save with changed total
-          </button>
+        <.icon
+          name="hero-exclamation-triangle"
+          class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+        />
+        <div class="min-w-0 flex-1">
+          <div aria-live="polite">
+            <p class="font-semibold">The invoice total differs from the accepted quotation.</p>
+            <p class="mt-1">
+              Accepted quotation:
+              <strong>{format_conversion_total(@conversion_totals.accepted)}</strong>
+              <span class="mx-1" aria-hidden="true">·</span>
+              Invoice total: <strong>{format_conversion_total(@conversion_totals.proposed)}</strong>
+            </p>
+            <p class="mt-1 text-amber-700 dark:text-amber-300">
+              Edits to the lines and the current tax settings, such as rounding, can both change it.
+            </p>
+            <p :if={@pending_quotation_save} class="mt-1 font-medium">
+              Confirm the new total to finish saving.
+            </p>
+          </div>
+          <div :if={@pending_quotation_save} class="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              id="cancel-quotation-total"
+              phx-click="cancel_quotation_confirmation"
+              class={secondary_button_class()}
+            >
+              Keep editing
+            </button>
+            <button
+              type="button"
+              id="confirm-quotation-total"
+              phx-click="confirm_quotation_total"
+              phx-disable-with="Saving…"
+              class={action_button_class()}
+            >
+              Save with changed total
+            </button>
+          </div>
         </div>
       </div>
 
