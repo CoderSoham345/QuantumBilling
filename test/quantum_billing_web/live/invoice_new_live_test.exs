@@ -879,7 +879,12 @@ defmodule QuantumBillingWeb.InvoiceNewLiveTest do
         |> render_submit()
 
       assert has_element?(view, "#invoice-item-0 .qb-field-error", "can't be blank")
+      assert has_element?(view, ~s(#invoice-item-0 input[name$="[rate]"][aria-invalid="true"]))
       assert html =~ "Please fix the highlighted fields."
+
+      # A bare input like the rest of the row: no form-field wrapper, no typing delay.
+      refute has_element?(view, "#invoice-item-0 .fieldset")
+      refute has_element?(view, ~s(#invoice-item-0 input[name$="[rate]"][phx-debounce]))
       assert Invoices.list_invoices() == []
 
       assert {:error, {:live_redirect, %{to: path}}} =
