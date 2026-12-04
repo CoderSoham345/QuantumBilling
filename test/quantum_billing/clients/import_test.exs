@@ -209,13 +209,23 @@ defmodule QuantumBilling.Clients.ImportTest do
     end
 
     test "saves supported whole-day and receipt terms" do
-      for {terms, expected} <- [
-            {"30", 30},
-            {"NET 45", 45},
-            {"60 days", 60},
-            {"Due on receipt", 0}
-          ] do
-        assert [%{status: :ready, attrs: attrs}] = classify([row(%{name: terms, terms: terms})])
+      for {{terms, expected}, index} <-
+            [
+              {"30", 30},
+              {"NET 45", 45},
+              {"60 days", 60},
+              {"Due on receipt", 0},
+              {"Net30", 30},
+              {"Net-30", 30},
+              {"30days", 30},
+              {"Net 15 Days", 15},
+              {"Net\u00A030", 30},
+              {"Due\u00A0on receipt", 0}
+            ]
+            |> Enum.with_index() do
+        assert [%{status: :ready, attrs: attrs}] =
+                 classify([row(%{name: "Terms client #{index}", terms: terms})])
+
         assert {:ok, [%{payment_terms_days: ^expected}]} = Clients.import_clients([attrs])
       end
     end
