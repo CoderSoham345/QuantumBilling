@@ -547,3 +547,57 @@ defmodule QuantumBilling.HsnFinder do
 
   defp escape_like(word), do: String.replace(word, ~r/[\\%_]/, "\\\\\\0")
 end
+
+@doc """
+Searches HSN / SAC entries by keyword(s).
+
+Multi-word queries are lowercased, split on whitespace, and deduplicated.
+An entry matches when every token in the query appears case-insensitively
+in either the entry's description or at least one of its keyword aliases.
+"""
+def search_by_keyword(query) when is_binary(query) do
+  tokens =
+    query
+    |> String.downcase()
+    |> String.split(~r/\s+/, trim: true)
+    |> Enum.uniq()
+
+  if tokens == [] do
+    []
+  else
+    entries()
+    |> Enum.filter(&matches_all_tokens?(&1, tokens))
+  end
+end
+
+def search_by_keyword(_), do: []
+
+defp matches_all_tokens?(entry, tokens) do
+  description =
+    entry
+    |> fetch_field(:description, "")
+    |> to_string()
+    |> String.downcase()
+
+  aliases =
+    entry
+    |> fetch_aliases()
+    |> Enum.map(&(to_string(&1) |> String.downcase()))
+
+  Enum.all?(tokens, fn token ->
+    String.contains?(description, token) or
+      Enum.any?(aliases, &String.contains?(&1, token))
+  end)
+end
+
+defp fetch_aliases(entry) do
+  cond do
+    is_map(entry) and Map.has_key?(entry, :aliases) -> Map.get(entry, :aliases) || []
+    is_map(entry) and Map.has_key?(entry, :keywords) -> Map.get(entry, :keywords) || []
+    true -> []
+  end
+end
+
+defp fetch_field(entry, key, default) when is_map(entry) do
+  Map.get(entry, key, default)
+end
