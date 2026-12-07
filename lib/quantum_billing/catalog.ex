@@ -6,12 +6,10 @@ defmodule QuantumBilling.Catalog do
 
   import Ecto.Query, warn: false
 
-  alias QuantumBilling.Accounts.Scope
   alias QuantumBilling.Audit
   alias QuantumBilling.Catalog.Product
   alias QuantumBilling.Repo
-
-  @max_csv_bytes 5_242_880
+  alias QuantumBilling.Uploads
 
   def list_products(scope, opts \\ []) do
     include_archived? = Keyword.get(opts, :include_archived?, false)
@@ -95,8 +93,8 @@ defmodule QuantumBilling.Catalog do
   end
 
   @doc """
-  Builds an independent snapshot map for invoice, quotation, or recurring lines
-  so later edits to the product never mutate already-issued lines.
+  Returns a standalone line item map copied from `product` for invoice,
+  quotation, and recurring line items.
   """
   def snapshot_for_line(%Product{} = product) do
     %{
@@ -110,12 +108,16 @@ defmodule QuantumBilling.Catalog do
     }
   end
 
-  @doc """
-  Imports products from CSV content or file path after validating file size
-  and required headers.
-  """
+  def max_import_bytes do
+    if Code.ensure_loaded?(Uploads) and function_exported?(Uploads, :max_bytes, 0) do
+      Uploads.max_bytes()
+    else
+      5_242_880
+    end
+  end
+
   def import_csv(scope, csv_content) when is_binary(csv_content) do
-    if byte_size(csv_content) > @max_csv_bytes do
+    if byte_size(csv_content) > max_import_bytes() do
       {:error, :file_too_large}
     else
       normalized = String.replace_prefix(csv_content, "\uFEFF", "")
