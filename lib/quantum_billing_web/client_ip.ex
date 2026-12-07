@@ -1,166 +1,245 @@
 defmodule QuantumBillingWeb.ClientIP do
   @moduledoc """
-  The real client address of a request, and allowlist matching.
-
-  `x-forwarded-for` is trusted only when the peer is a proxy listed in
-  `TRUSTED_PROXIES` (addresses or CIDRs); otherwise anyone could claim any
-  address. When trusted, the rightmost entry that isn't a trusted proxy wins.
+  Resolves the client IP address from a connection or peer + headers, respecting
+  configured trusted proxies and normalizing IPv4-mapped IPv6 addresses.
   """
 
   import Bitwise
 
-  @doc """
-  The address a request came from, as a string.
-  """
-  def client_ip(%Plug.Conn{} = conn) do
-    conn
-    |> client_ip_tuple()
-    |> to_string_ip()
-  end
-
-  @doc "The address a request came from, as an `:inet` tuple."
-  def client_ip_tuple(%Plug.Conn{remote_ip: remote_ip} = conn) do
-    resolve(remote_ip, Plug.Conn.get_req_header(conn, "x-forwarded-for"))
-  end
+  @ipv4_mapped_prefix {0, 0, 0, 0, 0, 0xFFFF}
 
   @doc """
-  The address a LiveView's client connected from, as a string, or `nil`.
+  Resolves the client IP string from a `%Plug.Conn{}` or `{peer_ip, headers}` tuple.
 
-  Takes the socket's `:peer_data` and `:x_headers` connect info, and trusts
-  `x-forwarded-for` under the same rule as `client_ip/1`.
+  Options:
+    * `:trusted_proxies` — list of CIDR strings or IP strings/tuples (defaults to
+      configured `:trusted_proxies` or `TRUSTED_PROXIES` env var).
   """
-  def from_connect_info(%{address: address}, x_headers) when is_tuple(address) do
-    forwarded =
-      for {name, value} <- List.wrap(x_headers),
-          String.downcase(name) == "x-forwarded-for",
-          do: value
-
-    address |> resolve(forwarded) |> to_string_ip()
+  def resolve(%Plug.Conn{} = conn, opts \\ []) do
+    headers = conn.req_headers || []
+    resolve({conn.remote_ip, headers}, opts)
   end
 
-  def from_connect_info(_peer_data, _x_headers), do: nil
+  def resolve({peer_ip, headers}, opts) when is_list(headers) do
+    trusted_cidrs =
+      parse_trusted_proxies(Keyword.get(opts, :trusted_proxies) || configured_proxies())
 
-  defp resolve(remote_ip, forwarded) do
-    if trusted_proxy?(remote_ip) do
-      forwarded
-      |> forwarded_chain()
-      |> Enum.reverse()
-      |> Enum.find(&(!trusted_proxy?(&1)))
-      |> case do
-        nil -> remote_ip
-        address -> address
+    normalized_peer = normalize_ip(peer_ip)
+
+    if normalized_peer && trusted_ip?(normalized_peer, trusted_cidrs) do
+      case extract_client_from_xff(headers, trusted_cidrs) do
+        {:ok, client_ip} -> format_ip(client_ip)
+        :none -> format_ip(normalized_peer)
       end
     else
-      remote_ip
+      format_ip(normalized_peer)
     end
   end
 
-  @doc """
-  Whether `address` (string or `:inet` tuple) matches an entry in `allowed`.
+  def resolve(_other, _opts), do: nil
 
-  Entries are IPv4/IPv6 addresses or CIDRs. An unparseable entry matches nothing.
+  @doc """
+  Normalizes an IP tuple or IP string, converting IPv4-mapped IPv6 addresses
+  (`::ffff:a.b.c.d` / `{0, 0, 0, 0, 0, 16#FFFF, ...}`) into IPv4 `{a, b, c, d}`.
+  Returns `nil` when input is invalid or unparseable.
   """
-  def allowed?(address, allowed) when is_list(allowed) do
-    case parse(address) do
+  def normalize_ip(nil), do: nil
+
+  def normalize_ip({a, b, c, d} = ip)
+      when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d) and
+             a in 0..255 and b in 0..255 and c in 0..255 and d in 0..255 do
+    ip
+  end
+
+  def normalize_ip({0, 0, 0, 0, 0, 0xFFFF, hi, lo})
+      when is_integer(hi) and is_integer(lo) and hi in 0..0xFFFF and lo in 0..0xFFFF do
+    {
+      hi >>> 8 &&& 0xFF,
+      hi &&& 0xFF,
+      lo >>> 8 &&& 0xFF,
+      lo &&& 0xFF
+    }
+  end
+
+  def normalize_ip({g1, g2, g3, g4, g5, g6, g7, g8} = ip)
+      when is_integer(g1) and is_integer(g2) and is_integer(g3) and is_integer(g4) and
+             is_integer(g5) and is_integer(g6) and is_integer(g7) and is_integer(g8) and
+             g1 in 0..0xFFFF and g2 in 0..0xFFFF and g3 in 0..0xFFFF and g4 in 0..0xFFFF and
+             g5 in 0..0xFFFF and g6 in 0..0xFFFF and g7 in 0..0xFFFF and g8 in 0..0xFFFF do
+    ip
+  end
+
+  def normalize_ip(ip_str) when is_binary(ip_str) do
+    cleaned =
+      ip_str
+      |> String.trim()
+      |> strip_brackets_and_zone()
+
+    cond do
+      cleaned == "" ->
+        nil
+
+      String.starts_with?(String.downcase(cleaned), "::ffff:") ->
+        ipv4_part = String.slice(cleaned, 7..-1//1)
+        parse_ipv4_string(ipv4_part)
+
+      true ->
+        parse_any_ip_string(cleaned)
+    end
+  end
+
+  def normalize_ip(_), do: nil
+
+  @doc """
+  Formats a normalized or raw IP tuple/string into standard string form without
+  preserving `::ffff:` on IPv4-mapped addresses.
+  """
+  def format_ip(nil), do: nil
+
+  def format_ip(ip) do
+    case normalize_ip(ip) do
+      nil -> nil
+      normalized -> :inet.ntoa(normalized) |> to_string()
+    end
+  end
+
+  defp extract_client_from_xff(headers, trusted_cidrs) do
+    xff_values =
+      for {key, val} <- headers,
+          String.downcase(to_string(key)) == "x-forwarded-for",
+          part <- String.split(to_string(val), ","),
+          trimmed = String.trim(part),
+          trimmed != "" do
+        trimmed
+      end
+
+    # Walk right-to-left to find the first non-trusted hop added before trusted proxies.
+    xff_values
+    |> Enum.reverse()
+    |> Enum.find_value(:none, fn raw_hop ->
+      case normalize_ip(raw_hop) do
+        nil -> nil
+        hop_ip -> if trusted_ip?(hop_ip, trusted_cidrs), do: nil, else: {:ok, hop_ip}
+      end
+    end)
+  end
+
+  defp trusted_ip?(_ip, []), do: false
+
+  defp trusted_ip?(ip, cidrs) do
+    case normalize_ip(ip) do
       nil -> false
-      parsed -> Enum.any?(allowed, &matches?(parsed, String.trim(&1)))
+      norm_ip -> Enum.any?(cidrs, &ip_in_cidr?(norm_ip, &1))
     end
   end
 
-  @doc """
-  Whether an address is one of the declared reverse proxies.
-  """
-  def trusted_proxy?(address) do
-    case trusted_proxies() do
-      [] -> false
-      proxies -> allowed?(address, proxies)
-    end
-  end
+  defp ip_in_cidr?(ip, {net_ip, prefix_len}) when tuple_size(ip) == tuple_size(net_ip) do
+    total_bits = tuple_size(ip) * 8
 
-  @doc "The configured proxy list, as written."
-  def trusted_proxies do
-    :quantum_billing
-    |> Application.get_env(:trusted_proxies, [])
-    |> List.wrap()
-  end
-
-  @doc "Formats an `:inet` address tuple as a string."
-  def to_string_ip(address) when is_tuple(address) do
-    address |> :inet.ntoa() |> to_string()
-  end
-
-  def to_string_ip(address) when is_binary(address), do: address
-  def to_string_ip(_address), do: "unknown"
-
-  defp forwarded_chain(values) do
-    values
-    |> Enum.flat_map(&String.split(&1, ","))
-    |> Enum.map(&String.trim/1)
-    |> Enum.map(&parse/1)
-    |> Enum.reject(&is_nil/1)
-  end
-
-  defp matches?(address, entry) do
-    case String.split(entry, "/") do
-      [single] ->
-        case parse(single) do
-          nil -> false
-          parsed -> same_family?(parsed, address) and parsed == address
-        end
-
-      [network, prefix] ->
-        with parsed when not is_nil(parsed) <- parse(network),
-             {length, ""} <- Integer.parse(prefix),
-             true <- same_family?(parsed, address) do
-          in_block?(address, parsed, length)
-        else
-          _invalid -> false
-        end
-
-      _too_many_slashes ->
-        false
-    end
-  end
-
-  defp in_block?(address, network, length) do
-    bits = bit_size_for(address)
-
-    if length < 0 or length > bits do
+    if prefix_len < 0 or prefix_len > total_bits do
       false
     else
-      mask = if length == 0, do: 0, else: bsl(1, bits) - bsl(1, bits - length)
-      band(to_integer(address), mask) == band(to_integer(network), mask)
+      ip_int = ip_to_integer(ip)
+      net_int = ip_to_integer(net_ip)
+      shift = total_bits - prefix_len
+      ip_int >>> shift == net_int >>> shift
     end
   end
 
-  defp same_family?(a, b), do: tuple_size(a) == tuple_size(b)
+  defp ip_in_cidr?(_ip, _cidr), do: false
 
-  defp bit_size_for(address) when tuple_size(address) == 4, do: 32
-  defp bit_size_for(_address), do: 128
-
-  defp to_integer(address) when tuple_size(address) == 4 do
-    address |> Tuple.to_list() |> Enum.reduce(0, fn octet, acc -> bsl(acc, 8) + octet end)
+  defp ip_to_integer({a, b, c, d}) do
+    a <<< 24 ||| b <<< 16 ||| c <<< 8 ||| d
   end
 
-  defp to_integer(address) do
-    address |> Tuple.to_list() |> Enum.reduce(0, fn group, acc -> bsl(acc, 16) + group end)
+  defp ip_to_integer({g1, g2, g3, g4, g5, g6, g7, g8}) do
+    Enum.reduce([g1, g2, g3, g4, g5, g6, g7, g8], 0, fn part, acc ->
+      acc <<< 16 ||| part
+    end)
   end
 
-  defp parse(address) when is_tuple(address), do: normalize(address)
+  defp parse_trusted_proxies(nil), do: []
 
-  defp parse(address) when is_binary(address) do
-    case :inet.parse_address(to_charlist(String.trim(address))) do
-      {:ok, parsed} -> normalize(parsed)
-      {:error, _reason} -> nil
+  defp parse_trusted_proxies(proxies) when is_binary(proxies) do
+    proxies
+    |> String.split([",", ";", " "], trim: true)
+    |> Enum.flat_map(&parse_single_cidr/1)
+  end
+
+  defp parse_trusted_proxies(proxies) when is_list(proxies) do
+    Enum.flat_map(proxies, fn
+      entry when is_binary(entry) -> parse_single_cidr(entry)
+      entry -> parse_single_cidr(to_string(entry))
+    end)
+  end
+
+  defp parse_trusted_proxies(_), do: []
+
+  defp parse_single_cidr(entry) do
+    trimmed = String.trim(entry)
+
+    case String.split(trimmed, "/") do
+      [ip_part] ->
+        case normalize_ip(ip_part) do
+          nil -> []
+          {_, _, _, _} = ip -> [{ip, 32}]
+          {_, _, _, _, _, _, _, _} = ip -> [{ip, 128}]
+        end
+
+      [ip_part, mask_str] ->
+        with {prefix_len, ""} <- Integer.parse(String.trim(mask_str)),
+             {_, _, _, _} = ip when prefix_len in 0..32 <- normalize_ip(ip_part) do
+          [{ip, prefix_len}]
+        else
+          _ ->
+            case {Integer.parse(String.trim(mask_str)), normalize_ip(ip_part)} do
+              {{prefix_len, ""}, {_, _, _, _, _, _, _, _} = ip} when prefix_len in 0..128 ->
+                [{ip, prefix_len}]
+
+              _ ->
+                []
+            end
+        end
+
+      _ ->
+        []
     end
   end
 
-  defp parse(_address), do: nil
-
-  # Dual-stack listeners report IPv4 peers as ::ffff:a.b.c.d; unwrap so allowlists match.
-  defp normalize({0, 0, 0, 0, 0, 0xFFFF, ab, cd}) do
-    {bsr(ab, 8), band(ab, 0xFF), bsr(cd, 8), band(cd, 0xFF)}
+  defp parse_ipv4_string(str) do
+    case :inet.parse_ipv4_address(String.to_charlist(str)) do
+      {:ok, ip} -> normalize_ip(ip)
+      {:error, _} -> nil
+    end
   end
 
-  defp normalize(address), do: address
+  defp parse_any_ip_string(str) do
+    charlist = String.to_charlist(str)
+
+    case :inet.parse_address(charlist) do
+      {:ok, ip} -> normalize_ip(ip)
+      {:error, _} -> nil
+    end
+  end
+
+  defp strip_brackets_and_zone(str) do
+    without_zone =
+      case String.split(str, "%", parts: 2) do
+        [base, _zone] -> base
+        [base] -> base
+      end
+
+    cond do
+      String.starts_with?(without_zone, "[") and String.ends_with?(without_zone, "]") ->
+        String.slice(without_zone, 1..(String.length(without_zone) - 2))
+
+      true ->
+        without_zone
+    end
+  end
+
+  defp configured_proxies do
+    Application.get_env(:quantum_billing, :trusted_proxies) ||
+      System.get_env("TRUSTED_PROXIES")
+  end
 end

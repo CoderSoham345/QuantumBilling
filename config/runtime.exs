@@ -61,6 +61,38 @@ required_env! = fn name ->
   end
 end
 
+parse_trusted_proxies = fn raw ->
+  raw
+  |> to_string()
+  |> String.split([",", ";", " "], trim: true)
+  |> Enum.map(fn entry ->
+    trimmed = String.trim(entry)
+
+    case String.split(trimmed, "/") do
+      [ip_part, mask] ->
+        "#{normalize_mapped_ip_str.(ip_part)}/#{String.trim(mask)}"
+
+      [ip_part] ->
+        normalize_mapped_ip_str.(ip_part)
+
+      _ ->
+        trimmed
+    end
+  end)
+  |> Enum.reject(&(&1 == ""))
+  |> Enum.uniq()
+end
+
+normalize_mapped_ip_str = fn ip_str ->
+  trimmed = String.trim(ip_str)
+
+  if String.starts_with?(String.downcase(trimmed), "::ffff:") do
+    String.slice(trimmed, 7..-1//1)
+  else
+    trimmed
+  end
+end
+
 # Required in every environment; never fall back to keys shared by every install.
 config :quantum_billing, QuantumBillingWeb.Endpoint,
   secret_key_base: required_env!.("SECRET_KEY_BASE")
@@ -103,11 +135,7 @@ config :quantum_billing,
 # Trusted proxies (addresses or CIDRs) for x-forwarded-for; empty ignores the
 # header. See QuantumBillingWeb.ClientIP.
 config :quantum_billing,
-  trusted_proxies:
-    (System.get_env("TRUSTED_PROXIES") || "")
-    |> String.split(",", trim: true)
-    |> Enum.map(&String.trim/1)
-    |> Enum.reject(&(&1 == ""))
+  trusted_proxies: parse_trusted_proxies.(System.get_env("TRUSTED_PROXIES") || "")
 
 # Uploaded logos and images. Set it in production so they survive a release
 # upgrade; unset, they go to the release's own priv/static/uploads.
