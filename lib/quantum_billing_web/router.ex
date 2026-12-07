@@ -321,6 +321,7 @@ defmodule QuantumBillingWeb.Router do
       live "/onboarding", OnboardingLive, :show
       live "/businesses", BusinessPickerLive, :index
       live "/businesses/new", BusinessNewLive, :new
+      post "/webhooks/stripe/:slug", StripeWebhookController, :create
     end
 
     post "/users/update-password", UserSessionController, :update_password
