@@ -28,6 +28,105 @@ defmodule QuantumBilling.Invoices do
   alias QuantumBillingWeb.Format
   alias QuantumBillingWeb.InvoiceDoc.Catalog
   alias QuantumBillingWeb.InvoiceDoc.Layout
+  alias QuantumBilling.CurrencyTotals
+
+  @doc """
+  Returns overall invoice totals grouped by currency:
+  `%{ "AED" => %{grand_total: ..., tax_total: ...}, "SAR" => %{...} }`.
+  """
+  def totals do
+    CurrencyTotals.group_rows(
+      list_active_invoices(),
+      &invoice_currency/1,
+      %{grand_total: Decimal.new(0), tax_total: Decimal.new(0)},
+      fn inv, acc ->
+        %{
+          grand_total: Decimal.add(acc.grand_total, inv_grand_total(inv)),
+          tax_total: Decimal.add(acc.tax_total, inv_tax_total(inv))
+        }
+      end
+    )
+  end
+
+  @doc """
+  Returns invoice totals for `month` (`~D[YYYY-MM-01]` or `{year, month}`) grouped by currency.
+  """
+  def month_totals(month) do
+    list_active_invoices()
+    |> Enum.filter(&in_month?(&1, month))
+    |> CurrencyTotals.group_rows(
+      &invoice_currency/1,
+      %{grand_total: Decimal.new(0), tax_total: Decimal.new(0)},
+      fn inv, acc ->
+        %{
+          grand_total: Decimal.add(acc.grand_total, inv_grand_total(inv)),
+          tax_total: Decimal.add(acc.tax_total, inv_tax_total(inv))
+        }
+      end
+    )
+  end
+
+  @doc """
+  Returns monthly tax breakdown grouped by currency and tax component.
+  """
+  def monthly_tax_split(month, opts \\ []) do
+    _ = opts
+
+    list_active_invoices()
+    |> Enum.filter(&in_month?(&1, month))
+    |> CurrencyTotals.group_rows(
+      &invoice_currency/1,
+      %{
+        taxable_total: Decimal.new(0),
+        cgst: Decimal.new(0),
+        sgst: Decimal.new(0),
+        igst: Decimal.new(0),
+        vat: Decimal.new(0),
+        tax_total: Decimal.new(0)
+      },
+      fn inv, acc ->
+        %{
+          taxable_total: Decimal.add(acc.taxable_total, inv_taxable(inv)),
+          cgst: Decimal.add(acc.cgst, field_decimal(inv, :cgst)),
+          sgst: Decimal.add(acc.sgst, field_decimal(inv, :sgst)),
+          igst: Decimal.add(acc.igst, field_decimal(inv, :igst)),
+          vat: Decimal.add(acc.vat, field_decimal(inv, :vat)),
+          tax_total: Decimal.add(acc.tax_total, inv_tax_total(inv))
+        }
+      end
+    )
+  end
+
+  @doc """
+  Returns outstanding amounts per client, broken down by currency:
+  `%{client_id => %{"AED" => Decimal.t(), "SAR" => Decimal.t()}}`.
+  """
+  def outstanding_by_client(opts \\ []) do
+    _ = opts
+
+    list_active_invoices()
+    |> Enum.reject(&paid_invoice?/1)
+    |> Enum.group_by(& &1.client_id)
+    |> Map.new(fn {client_id, invs} ->
+      per_currency =
+        CurrencyTotals.group_rows(
+          invs,
+          &invoice_currency/1,
+          Decimal.new(0),
+          fn inv, acc -> Decimal.add(acc, inv_outstanding(inv)) end
+        )
+
+      {client_id, per_currency}
+    end)
+  end
+
+  defp invoice_currency(inv), do: CurrencyTotals.normalize(Map.get(inv, :currency))
+  defp field_decimal(map, key), do: Map.get(map, key) || Decimal.new(0)
+  defp inv_grand_total(inv), do: field_decimal(inv, :grand_total)
+  defp inv_tax_total(inv), do: field_decimal(inv, :tax_total)
+  defp inv_taxable(inv), do: field_decimal(inv, :taxable_amount)
+  defp inv_outstanding(inv), do: field_decimal(inv, :balance_due)
+  defp paid_invoice?(inv), do: Map.get(inv, :status) == "paid"
 
   # Allowlisted: the sort field comes from the browser.
   @sortable %{

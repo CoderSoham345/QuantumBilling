@@ -11,6 +11,76 @@ defmodule QuantumBilling.Reports do
   alias QuantumBilling.Compliance
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Repo
+  alias QuantumBilling.CurrencyTotals
+
+  def tax_summary(from_date, to_date) do
+    invoices_in_range(from_date, to_date)
+    |> CurrencyTotals.group_rows(
+      fn inv -> CurrencyTotals.normalize(Map.get(inv, :currency)) end,
+      %{
+        taxable_total: Decimal.new(0),
+        cgst: Decimal.new(0),
+        sgst: Decimal.new(0),
+        igst: Decimal.new(0),
+        vat: Decimal.new(0),
+        tax_total: Decimal.new(0)
+      },
+      fn inv, acc ->
+        %{
+          taxable_total:
+            Decimal.add(acc.taxable_total, Map.get(inv, :taxable_amount) || Decimal.new(0)),
+          cgst: Decimal.add(acc.cgst, Map.get(inv, :cgst) || Decimal.new(0)),
+          sgst: Decimal.add(acc.sgst, Map.get(inv, :sgst) || Decimal.new(0)),
+          igst: Decimal.add(acc.igst, Map.get(inv, :igst) || Decimal.new(0)),
+          vat: Decimal.add(acc.vat, Map.get(inv, :vat) || Decimal.new(0)),
+          tax_total: Decimal.add(acc.tax_total, Map.get(inv, :tax_total) || Decimal.new(0))
+        }
+      end
+    )
+  end
+
+  def top_client_totals(from_date, to_date) do
+    invoices_in_range(from_date, to_date)
+    |> Enum.group_by(fn inv ->
+      {CurrencyTotals.normalize(Map.get(inv, :currency)), inv.client_id}
+    end)
+    |> Enum.map(fn {{currency, client_id}, invs} ->
+      total =
+        Enum.reduce(invs, Decimal.new(0), fn inv, sum ->
+          Decimal.add(sum, Map.get(inv, :grand_total) || Decimal.new(0))
+        end)
+
+      client_name = List.first(invs).client_name || "Client ##{client_id}"
+
+      %{
+        currency: currency,
+        client_id: client_id,
+        client_name: client_name,
+        total: total
+      }
+    end)
+    |> Enum.group_by(& &1.currency, fn row ->
+      Enum.sort_by(row.total, &Decimal.to_float/1, :desc)
+      row
+    end)
+  end
+
+  def top_clients_to_csv(rows_by_currency) when is_map(rows_by_currency) do
+    header = "currency,client_id,client_name,total\n"
+
+    lines =
+      rows_by_currency
+      |> Enum.sort_by(fn {curr, _} -> curr end)
+      |> Enum.flat_map(fn {curr, list} ->
+        Enum.map(list, fn r ->
+          ~s("#{curr}",#{r.client_id},"#{escape_csv(r.client_name)}",#{Decimal.to_string(r.total)})
+        end)
+      end)
+
+    header <> Enum.join(lines, "\n") <> "\n"
+  end
+
+  defp escape_csv(val), do: val |> to_string() |> String.replace("\"", "\"\"")
 
   @doc "Runs `fun` over the filtered rows as a stream, inside a transaction."
   def stream_rows(filters, fun) when is_map(filters) and is_function(fun, 1) do

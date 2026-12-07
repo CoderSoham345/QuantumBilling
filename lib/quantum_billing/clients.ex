@@ -17,6 +17,17 @@ defmodule QuantumBilling.Clients do
   alias QuantumBilling.Settings
   alias QuantumBilling.Webhooks
 
+  @doc """
+  Returns outstanding balances for `client` grouped by invoice currency.
+  Never adds two currencies together.
+  """
+  def outstanding(client) do
+    client_id = client.id
+
+    QuantumBilling.Invoices.outstanding_by_client()
+    |> Map.get(client_id, %{})
+  end
+
   @doc "Subscribes the caller to client changes."
   def subscribe, do: Events.subscribe(Events.clients_topic())
 
