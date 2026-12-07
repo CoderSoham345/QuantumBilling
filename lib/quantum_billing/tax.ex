@@ -268,6 +268,194 @@ defmodule QuantumBilling.Tax do
     end
   end
 
+  @verified_on ~D[2026-12-07]
+
+  @eu_vat_presets %{
+    "DE" => [
+      %{
+        label: "Standard",
+        bps: 1900,
+        effective_from: ~D[2021-01-01],
+        verified_on: @verified_on,
+        source: "§ 12(1) UStG; EC TEDB"
+      },
+      %{
+        label: "Reduced",
+        bps: 700,
+        effective_from: ~D[2021-01-01],
+        verified_on: @verified_on,
+        source: "§ 12(2) UStG; EC TEDB"
+      }
+    ],
+    "BE" => [
+      %{
+        label: "Standard",
+        bps: 2100,
+        effective_from: ~D[1996-01-01],
+        verified_on: @verified_on,
+        source: "Belgian VAT Code Art. 37 & Royal Decree No. 20 Art. 1; EC TEDB"
+      },
+      %{
+        label: "Reduced (intermediate)",
+        bps: 1200,
+        effective_from: ~D[1992-04-01],
+        verified_on: @verified_on,
+        source: "Royal Decree No. 20 Table B; EC TEDB"
+      },
+      %{
+        label: "Reduced",
+        bps: 600,
+        effective_from: ~D[1971-01-01],
+        verified_on: @verified_on,
+        source: "Royal Decree No. 20 Table A; EC TEDB"
+      }
+    ],
+    "ES" => [
+      %{
+        label: "Standard",
+        bps: 2100,
+        effective_from: ~D[2012-09-01],
+        verified_on: @verified_on,
+        source: "Ley 37/1992 (LIVA) Art. 90.Uno; EC TEDB"
+      },
+      %{
+        label: "Reduced",
+        bps: 1000,
+        effective_from: ~D[2012-09-01],
+        verified_on: @verified_on,
+        source: "Ley 37/1992 (LIVA) Art. 91.Uno; EC TEDB"
+      },
+      %{
+        label: "Super-reduced",
+        bps: 400,
+        effective_from: ~D[1995-01-01],
+        verified_on: @verified_on,
+        source: "Ley 37/1992 (LIVA) Art. 91.Dos; EC TEDB"
+      }
+    ],
+    "FR" => [
+      %{
+        label: "Standard",
+        bps: 2000,
+        effective_from: ~D[2014-01-01],
+        verified_on: @verified_on,
+        source: "CGI Art. 278; EC TEDB"
+      },
+      %{
+        label: "Reduced (intermediate)",
+        bps: 1000,
+        effective_from: ~D[2014-01-01],
+        verified_on: @verified_on,
+        source: "CGI Art. 278 bis & 279; EC TEDB"
+      },
+      %{
+        label: "Reduced",
+        bps: 550,
+        effective_from: ~D[1982-07-01],
+        verified_on: @verified_on,
+        source: "CGI Art. 278-0 bis; EC TEDB"
+      },
+      %{
+        label: "Super-reduced",
+        bps: 210,
+        effective_from: ~D[1986-07-01],
+        verified_on: @verified_on,
+        source: "CGI Art. 281 quater / 281 sexies; EC TEDB"
+      }
+    ],
+    "IE" => [
+      %{
+        label: "Standard",
+        bps: 2300,
+        effective_from: ~D[2012-01-01],
+        verified_on: @verified_on,
+        source: "VAT Consolidation Act 2010 s. 46(1)(a); Irish Revenue / EC TEDB"
+      },
+      %{
+        label: "Reduced",
+        bps: 1350,
+        effective_from: ~D[2003-01-01],
+        verified_on: @verified_on,
+        source: "VAT Consolidation Act 2010 s. 46(1)(c) & Sch. 3; Irish Revenue / EC TEDB"
+      },
+      %{
+        label: "Second reduced",
+        bps: 900,
+        effective_from: ~D[2011-07-01],
+        verified_on: @verified_on,
+        source: "VAT Consolidation Act 2010 s. 46(1)(ca); Irish Revenue / EC TEDB"
+      },
+      %{
+        label: "Livestock / flat-rate tier",
+        bps: 480,
+        effective_from: ~D[2005-01-01],
+        verified_on: @verified_on,
+        source: "VAT Consolidation Act 2010 s. 46(1)(d); Irish Revenue / EC TEDB"
+      },
+      %{
+        label: "Zero",
+        bps: 0,
+        effective_from: ~D[2010-11-23],
+        verified_on: @verified_on,
+        source: "VAT Consolidation Act 2010 s. 46(1)(b) & Sch. 2; Irish Revenue / EC TEDB"
+      }
+    ],
+    "IT" => [
+      %{
+        label: "Standard",
+        bps: 2200,
+        effective_from: ~D[2013-10-01],
+        verified_on: @verified_on,
+        source: "D.P.R. 633/1972 Art. 16(1); EC TEDB"
+      },
+      %{
+        label: "Reduced",
+        bps: 1000,
+        effective_from: ~D[1995-02-24],
+        verified_on: @verified_on,
+        source: "D.P.R. 633/1972 Tabella A Parte III; EC TEDB"
+      },
+      %{
+        label: "Reduced (super-reduced tier)",
+        bps: 500,
+        effective_from: ~D[2016-01-01],
+        verified_on: @verified_on,
+        source: "D.P.R. 633/1972 Tabella A Parte II-bis; EC TEDB"
+      },
+      %{
+        label: "Super-reduced",
+        bps: 400,
+        effective_from: ~D[1989-01-01],
+        verified_on: @verified_on,
+        source: "D.P.R. 633/1972 Tabella A Parte II; EC TEDB"
+      }
+    ],
+    "NL" => [
+      %{
+        label: "Standard",
+        bps: 2100,
+        effective_from: ~D[2012-10-01],
+        verified_on: @verified_on,
+        source: "Wet op de omzetbelasting 1968 Art. 9(1); EC TEDB"
+      },
+      %{
+        label: "Reduced",
+        bps: 900,
+        effective_from: ~D[2019-01-01],
+        verified_on: @verified_on,
+        source: "Wet op de omzetbelasting 1968 Art. 9(2)(a) & Tabel I; EC TEDB"
+      }
+    ]
+  }
+
+  def presets_for_country(country_code) when is_binary(country_code) do
+    Map.get(@eu_vat_presets, String.upcase(String.trim(country_code)), [])
+  end
+
+  def rate_source do
+    Application.get_env(:quantum_billing, :tax_rate_source, QuantumBilling.Tax.PresetRateSource)
+  end
+
   def parse_percent(%Decimal{} = value),
     do: value |> Decimal.to_string(:normal) |> parse_percent()
 

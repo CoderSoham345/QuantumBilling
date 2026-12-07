@@ -225,4 +225,4 @@ defmodule QuantumBillingWeb.SettingsLive.TaxTest do
       refute rate_named(rate.name).archived_at
     end
   end
-end
+endtest/quantum_billing/tax_test.exs
