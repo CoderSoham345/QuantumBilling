@@ -321,6 +321,8 @@ defmodule QuantumBillingWeb.Router do
       live "/onboarding", OnboardingLive, :show
       live "/businesses", BusinessPickerLive, :index
       live "/businesses/new", BusinessNewLive, :new
+      resources "/products", Api.ProductController, except: [:new, :edit]
+      post "/products/:id/archive", Api.ProductController, :archive
     end
 
     post "/users/update-password", UserSessionController, :update_password
