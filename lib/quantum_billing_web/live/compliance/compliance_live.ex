@@ -709,7 +709,9 @@ defmodule QuantumBillingWeb.ComplianceLive do
                 View All
               </button>
             </div>
-
+            <.link navigate={~p"/compliance/calendar"} class="btn btn-outline">
+              View Filing Calendar
+            </.link>
             <ul :if={@upcoming != []} class="space-y-3">
               <.due_date_row :for={obligation <- @upcoming} obligation={obligation} />
             </ul>
