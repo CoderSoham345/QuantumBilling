@@ -322,6 +322,8 @@ defmodule QuantumBillingWeb.Router do
       live "/businesses", BusinessPickerLive, :index
       live "/businesses/new", BusinessNewLive, :new
       post "/webhooks/stripe/:slug", StripeWebhookController, :create
+      resources "/suppliers", Api.SupplierController, except: [:new, :edit]
+      post "/suppliers/:id/restore", Api.SupplierController, :restore
     end
 
     post "/users/update-password", UserSessionController, :update_password
