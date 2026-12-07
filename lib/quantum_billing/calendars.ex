@@ -1,6 +1,8 @@
 defmodule QuantumBilling.Calendars do
   @moduledoc """
-  Sends a business's compliance deadlines to its calendars, one way only.
+  Sends a business's compliance deadlines to its calendars, one way only, and
+  reads connected Google Calendar / CalDAV reminders read-only for the filing
+  calendar view.
 
   Google Calendar and CalDAV are pushed to by `CalendarSyncWorker`; the feed is
   a private URL built on request. A failed sync never blocks saving a task: it
@@ -28,6 +30,8 @@ defmodule QuantumBilling.Calendars do
   @feed_token_bytes 32
   @feed_creator_left "The owner who created this link is no longer an owner of this business. " <>
                        "Create a new link so the current one stops working for them."
+  @external_cache_ttl_seconds 60
+  @external_rate_limit_window_seconds 10
 
   # Connections
 
@@ -225,6 +229,240 @@ defmodule QuantumBilling.Calendars do
   end
 
   defp hash(token), do: :crypto.hash(:sha256, token)
+
+  # Read-only external events for the filing calendar
+
+  @doc """
+  Fetches read-only reminders from Google Calendar or CalDAV for `[start_date, end_date]`.
+
+  Only the owner who connected the calendar sees external events by default.
+  External events are never written to the database or to the audit log, and any
+  event already recorded in `EventLink` is excluded so QuantumBilling deadlines
+  do not appear twice. Returns `{:ok, events}` or `{:error, :external_unavailable}`.
+  """
+  def external_events(%Scope{} = scope, %Date{} = start_date, %Date{} = end_date, opts \\ []) do
+    in_business(scope, fn ->
+      timezone = Keyword.get(opts, :timezone) || business_timezone()
+
+      owned_connections =
+        Connection
+        |> where([c], c.provider in @push_providers and c.connected_by_id == ^scope.user.id)
+        |> Repo.all()
+
+      if owned_connections == [] do
+        {:ok, []}
+      else
+        case rate_limit_or_cached(scope.user.id, scope.business.id, start_date, end_date, fn ->
+               fetch_all_external_events(owned_connections, start_date, end_date, timezone)
+             end) do
+          {:ok, raw_items} ->
+            linked_ids = linked_external_ids(Enum.map(owned_connections, & &1.id))
+
+            events =
+              raw_items
+              |> Enum.reject(&MapSet.member?(linked_ids, &1.external_id))
+              |> Enum.sort_by(&{&1.date, &1.title})
+
+            {:ok, events}
+
+          {:error, _reason} ->
+            {:error, :external_unavailable}
+        end
+      end
+    end)
+  end
+
+  defp fetch_all_external_events(connections, start_date, end_date, timezone) do
+    results =
+      Enum.map(connections, fn conn ->
+        fetch_single_connection_events(conn, start_date, end_date, timezone)
+      end)
+
+    errors = Enum.filter(results, &match?({:error, _}, &1))
+
+    events =
+      Enum.flat_map(results, fn
+        {:ok, list} -> list
+        {:error, _} -> []
+      end)
+
+    if errors != [] and events == [] do
+      {:error, :external_unavailable}
+    else
+      {:ok, events}
+    end
+  end
+
+  defp fetch_single_connection_events(
+         %Connection{provider: "google"} = conn,
+         start_date,
+         end_date,
+         timezone
+       ) do
+    with {:ok, token} <- GoogleClient.access_token(conn.secret),
+         {:ok, raw_events} <- list_google_events(token, conn.calendar_id, start_date, end_date) do
+      {:ok, normalize_external_events(raw_events, "google", timezone)}
+    end
+  end
+
+  defp fetch_single_connection_events(
+         %Connection{provider: "caldav"} = conn,
+         start_date,
+         end_date,
+         timezone
+       ) do
+    case list_caldav_events(conn, start_date, end_date) do
+      {:ok, raw_events} -> {:ok, normalize_external_events(raw_events, "caldav", timezone)}
+      other -> other
+    end
+  end
+
+  defp list_google_events(token, calendar_id, start_date, end_date) do
+    if function_exported?(GoogleClient, :list_events, 4) do
+      GoogleClient.list_events(token, calendar_id, start_date, end_date)
+    else
+      {:error, :not_implemented}
+    end
+  end
+
+  defp list_caldav_events(conn, start_date, end_date) do
+    if function_exported?(CaldavClient, :list_events, 5) do
+      CaldavClient.list_events(conn.url, conn.username, conn.secret, start_date, end_date)
+    else
+      {:error, :not_implemented}
+    end
+  end
+
+  defp normalize_external_events(raw_events, source, timezone) when is_list(raw_events) do
+    Enum.flat_map(raw_events, fn ev ->
+      case event_date_in_timezone(ev, timezone) do
+        {:ok, date} ->
+          title =
+            ev[:title] || ev["title"] || ev[:summary] || ev["summary"] || "Calendar reminder"
+
+          ext_id = to_string(ev[:external_id] || ev["external_id"] || ev[:id] || ev["id"] || "")
+
+          if ext_id == "" do
+            []
+          else
+            [
+              %{
+                key: "ext:#{source}:#{ext_id}",
+                external_id: ext_id,
+                title: to_string(title),
+                date: date,
+                category: :outside_calendar,
+                source: source,
+                read_only: true
+              }
+            ]
+          end
+
+        :error ->
+          []
+      end
+    end)
+  end
+
+  defp normalize_external_events(_other, _source, _timezone), do: []
+
+  defp event_date_in_timezone(ev, timezone) do
+    cond do
+      match?(%Date{}, ev[:date]) ->
+        {:ok, ev[:date]}
+
+      match?(%DateTime{}, ev[:starts_at]) ->
+        {:ok, to_business_date(ev[:starts_at], timezone)}
+
+      is_binary(ev[:starts_at]) ->
+        case DateTime.from_iso8601(ev[:starts_at]) do
+          {:ok, dt, _offset} -> {:ok, to_business_date(dt, timezone)}
+          _ -> parse_date_string(ev[:starts_at])
+        end
+
+      is_binary(ev[:date]) ->
+        parse_date_string(ev[:date])
+
+      true ->
+        :error
+    end
+  end
+
+  defp parse_date_string(str) when is_binary(str) do
+    case Date.from_iso8601(String.slice(str, 0, 10)) do
+      {:ok, date} -> {:ok, date}
+      _ -> :error
+    end
+  end
+
+  defp to_business_date(%DateTime{} = dt, timezone) when is_binary(timezone) do
+    case DateTime.shift_zone(dt, timezone) do
+      {:ok, shifted} -> DateTime.to_date(shifted)
+      _ -> DateTime.to_date(dt)
+    end
+  end
+
+  defp to_business_date(%DateTime{} = dt, _timezone), do: DateTime.to_date(dt)
+
+  defp business_timezone do
+    org = Settings.get_organization()
+    Map.get(org, :timezone) || "Asia/Kolkata"
+  rescue
+    _ -> "Asia/Kolkata"
+  end
+
+  defp linked_external_ids(connection_ids) do
+    EventLink
+    |> where([l], l.connection_id in ^connection_ids and not is_nil(l.external_id))
+    |> select([l], l.external_id)
+    |> Repo.all()
+    |> MapSet.new(&to_string/1)
+  end
+
+  defp rate_limit_or_cached(user_id, business_id, start_date, end_date, fetcher) do
+    table = ensure_external_cache_table()
+    now = System.monotonic_time(:second)
+    cache_key = {:ext_events, user_id, business_id, start_date, end_date}
+    rate_key = {:ext_rate, user_id, business_id}
+
+    case :ets.lookup(table, cache_key) do
+      [{^cache_key, expires_at, cached_result}] when expires_at > now ->
+        cached_result
+
+      _ ->
+        case :ets.lookup(table, rate_key) do
+          [{^rate_key, last_at}] when now - last_at < @external_rate_limit_window_seconds ->
+            case :ets.lookup(table, cache_key) do
+              [{^cache_key, _exp, stale_result}] -> stale_result
+              _ -> fetcher.()
+            end
+
+          _ ->
+            :ets.insert(table, {rate_key, now})
+            result = fetcher.()
+
+            if match?({:ok, _}, result) do
+              :ets.insert(table, {cache_key, now + @external_cache_ttl_seconds, result})
+            end
+
+            result
+        end
+    end
+  rescue
+    _ -> fetcher.()
+  end
+
+  defp ensure_external_cache_table do
+    table = :quantum_billing_calendar_cache
+
+    case :ets.whereis(table) do
+      :undefined ->
+        :ets.new(table, [:named_table, :public, :set, read_concurrency: true])
+
+      _tid ->
+        table
+    end
+  end
 
   # What goes on a calendar
 

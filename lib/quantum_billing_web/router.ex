@@ -321,6 +321,7 @@ defmodule QuantumBillingWeb.Router do
       live "/onboarding", OnboardingLive, :show
       live "/businesses", BusinessPickerLive, :index
       live "/businesses/new", BusinessNewLive, :new
+      live "/compliance/calendar", ComplianceCalendarLive, :index
     end
 
     post "/users/update-password", UserSessionController, :update_password
