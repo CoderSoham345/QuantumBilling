@@ -617,7 +617,11 @@ defmodule QuantumBillingWeb.InvoiceTemplateDesignLive do
         <.card padding="p-6" class="min-w-0 flex-1">
           <Renderer.stylesheet doc={@doc} />
           <%!-- The hook pushes the new id order; no phx-update="ignore", since the server re-render moves blocks. --%>
-          <div id="canvas-blocks" phx-hook=".BlockSort" class="mx-auto max-w-[800px] space-y-1">
+          <div
+            id="canvas-blocks"
+            phx-hook=".BlockSort"
+            class="mx-auto max-w-[800px] space-y-1 rounded-lg bg-white p-4 text-zinc-900 shadow-sm ring-1 ring-black/5 dark:ring-white/10"
+          >
             <.canvas_block
               :for={{block, index} <- Enum.with_index(@doc.blocks)}
               block={block}
